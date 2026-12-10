@@ -184,6 +184,10 @@ func (s *Session) setCwd(value string) {
 		host, _ := os.Hostname()
 		var b strings.Builder
 		b.WriteString("file://" + host)
+		value = filepath.ToSlash(value)
+		if !strings.HasPrefix(value, "/") { // a drive-letter path: file://host/D:/dir, as zmx-win writes it
+			value = "/" + value
+		}
 		for i := 0; i < len(value); i++ {
 			if c := value[i]; c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' ||
 				strings.IndexByte("-._~/:@", c) >= 0 {
@@ -194,7 +198,7 @@ func (s *Session) setCwd(value string) {
 		}
 		value = b.String()
 	} else if u, err := url.Parse(value); err != nil || u.Scheme != "file" && u.Scheme != "kitty-shell-cwd" ||
-		!filepath.IsAbs(u.Path) {
+		!strings.HasPrefix(u.Path, "/") { // a URI path, so not filepath.IsAbs, which wants a drive on Windows
 		s.log.Printf("ignoring unusable cwd=%s", value)
 		return
 	}
@@ -211,7 +215,10 @@ func localPath(uri string) string {
 	host, _ := os.Hostname()
 	short := func(h string) string { h, _, _ = strings.Cut(h, "."); return strings.ToLower(h) }
 	if u.Host == "" || strings.EqualFold(u.Host, "localhost") || short(u.Host) == short(host) {
-		return u.Path
+		if len(u.Path) > 2 && u.Path[2] == ':' { // /D:/dir
+			return filepath.FromSlash(u.Path[1:])
+		}
+		return filepath.FromSlash(u.Path)
 	}
 	return ""
 }

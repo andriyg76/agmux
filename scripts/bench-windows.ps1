@@ -177,7 +177,7 @@ try {
         os    = (Get-CimInstance Win32_OperatingSystem).Caption + ' ' + [Environment]::OSVersion.Version
         cpu   = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name + " x$([Environment]::ProcessorCount)"
         ram_gib = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1)
-        zmx   = (Invoke-Exe $Zmx @('version') $env:TEMP).Out.Trim()
+        zmx   = ((Invoke-Exe $Zmx @('version') $env:TEMP).Out.Trim() -split "`r?`n")[0]
         agmux = (Invoke-Exe $Agmux @('version') $env:TEMP).Out.Trim()
         sides = @((Invoke-Side zmx), (Invoke-Side agmux))
     }
@@ -197,20 +197,20 @@ $md = @(
     ''
     '| metric | zmx | agmux |'
     '|---|---|---|'
-    (Row 'host processes before' { $args[0].host_procs_before })
-    (Row 'side processes, idle' { "$($args[0].idle.total) ($(Names $args[0].idle.procs))" })
-    (Row 'threads, idle' { Sum $args[0].idle.procs 'threads' })
-    (Row 'processes spawned while creating' { "$(($args[0].spawned.Values | Measure-Object -Sum).Sum) ($(($args[0].spawned.Keys | ForEach-Object { "$_ $($args[0].spawned[$_])" }) -join ', '))" })
-    (Row 'working set idle / load, MiB' { "$(Sum $args[0].idle.procs 'ws_mib') / $(Sum $args[0].load.procs 'ws_mib')" })
-    (Row 'private bytes idle / load, MiB' { "$(Sum $args[0].idle.procs 'priv_mib') / $(Sum $args[0].load.procs 'priv_mib')" })
-    (Row 'CPU idle, % of a core' { CpuS $args[0].idle.cpu })
-    (Row 'CPU under load, % of a core' { CpuS $args[0].load.cpu })
-    (Row 'create p50 / p90 / first, ms' { "$($args[0].create_ms.p50) / $($args[0].create_ms.p90) / $($args[0].create_ms.first)" })
-    (Row 'program start p50 / p90, ms' { "$($args[0].exec_ms.p50) / $($args[0].exec_ms.p90)" })
-    (Row "all $N creates, s" { $args[0].create_seconds })
-    (Row 'zmx list idle / load, ms' { "$($args[0].list_ms.idle) / $($args[0].list_ms.load)" })
-    (Row 'zmx history under load, ms' { $args[0].history_ms_load })
-    (Row 'kill all: command / processes gone, ms' { "$($args[0].kill.ms) / $($args[0].kill.gone_ms) (left $($args[0].kill.left))" })
+    (Row 'host processes before' { param($s) $s.host_procs_before })
+    (Row 'side processes, idle' { param($s) "$($s.idle.total) ($(Names $s.idle.procs))" })
+    (Row 'threads, idle' { param($s) Sum $s.idle.procs 'threads' })
+    (Row 'processes spawned while creating' { param($s) "$(($s.spawned.Values | Measure-Object -Sum).Sum) ($(($s.spawned.Keys | ForEach-Object { "$_ $($s.spawned[$_])" }) -join ', '))" })
+    (Row 'working set idle / load, MiB' { param($s) "$(Sum $s.idle.procs 'ws_mib') / $(Sum $s.load.procs 'ws_mib')" })
+    (Row 'private bytes idle / load, MiB' { param($s) "$(Sum $s.idle.procs 'priv_mib') / $(Sum $s.load.procs 'priv_mib')" })
+    (Row 'CPU idle, % of a core' { param($s) CpuS $s.idle.cpu })
+    (Row 'CPU under load, % of a core' { param($s) CpuS $s.load.cpu })
+    (Row 'create p50 / p90 / first, ms' { param($s) "$($s.create_ms.p50) / $($s.create_ms.p90) / $($s.create_ms.first)" })
+    (Row 'program start p50 / p90, ms' { param($s) "$($s.exec_ms.p50) / $($s.exec_ms.p90)" })
+    (Row "all $N creates, s" { param($s) $s.create_seconds })
+    (Row 'zmx list idle / load, ms' { param($s) "$($s.list_ms.idle) / $($s.list_ms.load)" })
+    (Row 'zmx history under load, ms' { param($s) $s.history_ms_load })
+    (Row 'kill all: command / processes gone, ms' { param($s) "$($s.kill.ms) / $($s.kill.gone_ms) (left $($s.kill.left))" })
 )
 $md -join "`n" | Set-Content (Join-Path $Out "bench-$N.md")
 $md -join "`n"

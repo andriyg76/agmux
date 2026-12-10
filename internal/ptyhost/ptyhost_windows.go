@@ -60,9 +60,18 @@ func start(spec Spec) (Pty, error) {
 	go p.wait()
 	if spec.Gate == nil {
 		windows.ResumeThread(p.thread)
-	} else {
-		go p.hold(spec.Gate)
+		return p, nil
 	}
+	// the caller closes its Gate once Start returns, as it would after handing it to a child on Unix
+	var gate windows.Handle
+	self := windows.CurrentProcess()
+	if err := windows.DuplicateHandle(self, windows.Handle(spec.Gate.Fd()), self, &gate, 0, false,
+		windows.DUPLICATE_SAME_ACCESS); err != nil {
+		p.Kill()
+		p.Close()
+		return nil, err
+	}
+	go p.hold(os.NewFile(uintptr(gate), "gate"))
 	return p, nil
 }
 

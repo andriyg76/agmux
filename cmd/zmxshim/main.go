@@ -37,16 +37,22 @@ func main() {
 	agmux, zmx := locate("AGMUX_SHIM_AGMUX", dir, "agmux"), locate("AGMUX_SHIM_ZMX", dir, filepath.Join("real", "zmx"))
 	args := os.Args[1:]
 	logLine("argv %q ZMX_DIR=%q", args, os.Getenv("ZMX_DIR"))
+	var stdin []byte
 	if len(args) > 0 {
 		switch args[0] {
 		case "attach", "a", "run", "r":
-			create(agmux, args)
+			stdin = create(agmux, args)
 		}
+	}
+	if stdin != nil {
+		os.Exit(run(zmx, args, true, nil, stdin))
 	}
 	replace(zmx, args)
 }
 
-func create(agmux string, args []string) {
+// create has agmux create the session an attach or run names. It returns the stdin it had to read, which zmx then
+// gets in its place, or nil.
+func create(agmux string, args []string) (stdin []byte) {
 	isRun := args[0] == "run" || args[0] == "r"
 	name, cmd, detached := "", []string(nil), false
 	for i := 1; i < len(args); i++ {
@@ -66,14 +72,27 @@ func create(agmux string, args []string) {
 		break
 	}
 	if name == "" || (!detached && os.Getenv("ZMX_SESSION") != "") {
-		return
+		return nil
+	}
+	// `run NAME` with no command reads it from stdin and creates nothing when there is none
+	if isRun && len(cmd) == 0 {
+		if fi, err := os.Stdin.Stat(); err == nil && fi.Mode()&os.ModeCharDevice == 0 {
+			stdin, _ = io.ReadAll(os.Stdin)
+			if stdin == nil {
+				stdin = []byte{}
+			}
+			if len(bytes.TrimSpace(stdin)) == 0 {
+				logLine("run %q with no command on stdin: no create", name)
+				return stdin
+			}
+		}
 	}
 	newArgs := []string{"new", name}
 	if !isRun {
 		newArgs = append(newArgs, cmd...)
 	}
 	var stderr bytes.Buffer
-	code := run(agmux, newArgs, detached, &stderr)
+	code := run(agmux, newArgs, detached, &stderr, nil)
 	logLine("agmux %q: exit %d %s", newArgs, code, strings.TrimSpace(stderr.String()))
 	switch {
 	case detached: // a detached create is creation only, so agmux answers it whole, exists included
@@ -84,6 +103,7 @@ func create(agmux string, args []string) {
 		fmt.Fprintf(os.Stderr, "zmxshim: agmux %s failed (exit %d)\n", strings.Join(newArgs, " "), code)
 		os.Exit(code)
 	}
+	return stdin
 }
 
 func locate(env, dir, name string) string {
@@ -96,11 +116,15 @@ func locate(env, dir, name string) string {
 	return filepath.Join(dir, name)
 }
 
-// run starts path with the shim's stdio when stdio is set, else with none; stderr also gets a copy of its stderr.
-func run(path string, args []string, stdio bool, stderr *bytes.Buffer) int {
+// run starts path with the shim's stdio when stdio is set, else with none; stderr also gets a copy of its stderr,
+// and stdin, when not nil, replaces the shim's.
+func run(path string, args []string, stdio bool, stderr *bytes.Buffer, stdin []byte) int {
 	c := exec.Command(path, args...)
 	if stdio {
 		c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
+	}
+	if stdin != nil {
+		c.Stdin = bytes.NewReader(stdin)
 	}
 	if stderr != nil {
 		if c.Stderr != nil {
