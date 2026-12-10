@@ -3,6 +3,9 @@
 package vt
 
 // Terminal without libghostty-vt keeps no screen: Replay is empty and Feed answers nothing.
+// Backend names the screen implementation in `agmux version`.
+const Backend = "none (built without -tags ghosttyvt)"
+
 type Terminal struct{ cols, rows int }
 
 func New(cols, rows int) *Terminal                 { return &Terminal{cols, rows} }

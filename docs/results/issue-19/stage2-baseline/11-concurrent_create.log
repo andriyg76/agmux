@@ -1,0 +1,13 @@
+# three concurrent creates (two of one name) start one daemon and two sessions
+$ /tmp/claude-0/agmux list
+NAME  PID   CLIENTS  CMD  CWD
+r1    1241  0        sh   /home/user/zmx-win
+r2    1248  0        sh   /home/user/zmx-win
+[exit 0]
+$ ls /tmp/agmux-check.y0SQ/.agmux
+active.lock
+gen-1219.ctl
+gen-1219.json
+[exit 0]
+daemons: 1
+== PASS

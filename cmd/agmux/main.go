@@ -9,6 +9,7 @@ import (
 
 	"github.com/andriyg76/zmx-win/internal/client"
 	"github.com/andriyg76/zmx-win/internal/daemon"
+	"github.com/andriyg76/zmx-win/internal/vt"
 )
 
 const usage = `usage: agmux <command>
@@ -16,6 +17,7 @@ const usage = `usage: agmux <command>
   attach NAME [CMD...]      attach, creating the session with CMD (default $SHELL) if none answers;
                             Ctrl-\ detaches
   kill NAME                 end a session
+  version                   agmux version and screen backend
   daemon                    run a generation in the foreground (normally spawned by attach)
 `
 
@@ -40,6 +42,8 @@ func main() {
 			os.Exit(2)
 		}
 		err = client.Kill(os.Args[2])
+	case "version":
+		fmt.Printf("agmux %s, vt %s\n", daemon.Version, vt.Backend)
 	case "daemon":
 		err = daemon.Run(client.Dir())
 		if errors.Is(err, daemon.ErrAlreadyActive) {
