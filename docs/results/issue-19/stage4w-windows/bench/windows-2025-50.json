@@ -1,0 +1,186 @@
+{
+  "n": 50,
+  "os": "Microsoft Windows Server 2025 Datacenter 10.0.26100.0",
+  "cpu": "AMD EPYC 9V74 80-Core Processor                 x4",
+  "ram_gib": 16.0,
+  "zmx": "zmx\t\t1.0.1",
+  "agmux": "agmux 0.0.0-dev, vt libghostty-vt 1.0.1",
+  "sides": [
+    {
+      "side": "zmx",
+      "host_procs_before": 140,
+      "create_ms": {
+        "p50": 44.9,
+        "p90": 46.2,
+        "max": 49.2,
+        "first": 40.0
+      },
+      "exec_ms": {
+        "p50": 34.1,
+        "p90": 40.1,
+        "n": 50
+      },
+      "create_seconds": 2.38,
+      "spawned": {
+        "zmx": 100,
+        "conhost": 50,
+        "benchgen": 50
+      },
+      "idle": {
+        "procs": {
+          "benchgen": {
+            "count": 50,
+            "threads": 306.0,
+            "ws_mib": 259.4,
+            "priv_mib": 603.8
+          },
+          "conhost": {
+            "count": 50,
+            "threads": 350.0,
+            "ws_mib": 384.3,
+            "priv_mib": 74.2
+          },
+          "zmx": {
+            "count": 50,
+            "threads": 300.0,
+            "ws_mib": 384.7,
+            "priv_mib": 2586.5
+          }
+        },
+        "total": 150,
+        "cpu": {
+          "conhost": 0.0,
+          "benchgen": 5.2,
+          "zmx": 0.0
+        }
+      },
+      "load": {
+        "procs": {
+          "benchgen": {
+            "count": 50,
+            "threads": 322.0,
+            "ws_mib": 533.1,
+            "priv_mib": 836.8
+          },
+          "conhost": {
+            "count": 50,
+            "threads": 250.0,
+            "ws_mib": 386.5,
+            "priv_mib": 73.5
+          },
+          "zmx": {
+            "count": 50,
+            "threads": 200.0,
+            "ws_mib": 810.5,
+            "priv_mib": 3024.5
+          }
+        },
+        "total": 150,
+        "cpu": {
+          "conhost": 51.5,
+          "benchgen": 19.1,
+          "zmx": 10.0
+        }
+      },
+      "list_ms": {
+        "idle": 41.1,
+        "load": 37.6
+      },
+      "history_ms_load": 29.9,
+      "kill": {
+        "code": 0,
+        "ms": 159.5,
+        "gone_ms": 576.8,
+        "left": 0
+      }
+    },
+    {
+      "side": "agmux",
+      "host_procs_before": 138,
+      "create_ms": {
+        "p50": 18.1,
+        "p90": 22.1,
+        "max": 113.3,
+        "first": 113.3
+      },
+      "exec_ms": {
+        "p50": 28.8,
+        "p90": 34.5,
+        "n": 50
+      },
+      "create_seconds": 2.07,
+      "spawned": {
+        "agmux": 51,
+        "conhost": 50,
+        "benchgen": 50
+      },
+      "idle": {
+        "procs": {
+          "agmux": {
+            "count": 1,
+            "threads": 106.0,
+            "ws_mib": 21.7,
+            "priv_mib": 102.9
+          },
+          "benchgen": {
+            "count": 50,
+            "threads": 305.0,
+            "ws_mib": 259.4,
+            "priv_mib": 604.0
+          },
+          "conhost": {
+            "count": 50,
+            "threads": 350.0,
+            "ws_mib": 384.1,
+            "priv_mib": 74.3
+          }
+        },
+        "total": 101,
+        "cpu": {
+          "benchgen": 7.7,
+          "conhost": 0.0,
+          "agmux": 0.0
+        }
+      },
+      "load": {
+        "procs": {
+          "agmux": {
+            "count": 1,
+            "threads": 109.0,
+            "ws_mib": 64.1,
+            "priv_mib": 107.1
+          },
+          "benchgen": {
+            "count": 50,
+            "threads": 320.0,
+            "ws_mib": 533.6,
+            "priv_mib": 838.6
+          },
+          "conhost": {
+            "count": 50,
+            "threads": 250.0,
+            "ws_mib": 387.2,
+            "priv_mib": 73.8
+          }
+        },
+        "total": 101,
+        "cpu": {
+          "benchgen": 17.0,
+          "conhost": 65.5,
+          "agmux": 6.0
+        }
+      },
+      "list_ms": {
+        "idle": 41.0,
+        "load": 41.9
+      },
+      "history_ms_load": 18.4,
+      "kill": {
+        "code": 0,
+        "ms": 200.8,
+        "gone_ms": 130.7,
+        "left": 0
+      }
+    }
+  ]
+}

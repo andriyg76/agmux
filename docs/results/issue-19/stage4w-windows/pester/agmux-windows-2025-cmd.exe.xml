@@ -1,0 +1,166 @@
+﻿<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<testsuites xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="junit_schema_4.xsd" name="Pester" tests="81" errors="0" failures="1" disabled="1" time="53.387">
+  <testsuite name="D:\a\zmx-win\zmx-win\zmx\test\windows\agterm.Tests.ps1" tests="7" errors="0" failures="0" hostname="runnervmadfh8" id="0" skipped="0" disabled="0" package="D:\a\zmx-win\zmx-win\zmx\test\windows\agterm.Tests.ps1" time="12.417" timestamp="2026-12-10T13:49:09">
+    <properties>
+      <property name="framework-version" value="6.3.0" />
+      <property name="os-version" value="10.0.26100" />
+      <property name="machine-name" value="runnervmadfh8" />
+      <property name="cwd" value="D:\a\zmx-win\zmx-win" />
+      <property name="user-domain" value="runnervmadfh8" />
+      <property name="user" value="runneradmin" />
+      <property name="junit-version" value="4" />
+      <property name="clr-version" value="10.0.15" />
+      <property name="platform" value="Microsoft Windows Server 2025 Datacenter|C:\Windows|\Device\Harddisk0\Partition3" />
+    </properties>
+    <testcase name="attach --detached (0005).creates the session and returns without attaching" status="Passed" classname="attach --detached (0005)" file="zmx/test/windows/agterm.Tests.ps1" assertions="0" time="0.708" />
+    <testcase name="attach --detached (0005).refuses a session that exists" status="Passed" classname="attach --detached (0005)" file="zmx/test/windows/agterm.Tests.ps1" assertions="0" time="0.522" />
+    <testcase name="ZMX_HOLD_UNTIL_ATTACH (0013).runs the command only once a terminal attaches" status="Passed" classname="ZMX_HOLD_UNTIL_ATTACH (0013)" file="zmx/test/windows/agterm.Tests.ps1" assertions="0" time="2.867" />
+    <testcase name="ZMX_HOLD_UNTIL_ATTACH (0013).runs the command at its bound when nothing attaches" status="Passed" classname="ZMX_HOLD_UNTIL_ATTACH (0013)" file="zmx/test/windows/agterm.Tests.ps1" assertions="0" time="2.317" />
+    <testcase name="ZMX_HOLD_UNTIL_ATTACH (0013).never runs the command of a session killed before it attaches" status="Passed" classname="ZMX_HOLD_UNTIL_ATTACH (0013)" file="zmx/test/windows/agterm.Tests.ps1" assertions="0" time="2.357" />
+    <testcase name="ZMX_HOLD_UNTIL_ATTACH (0013).rejects a hold that is not whole seconds above zero" status="Passed" classname="ZMX_HOLD_UNTIL_ATTACH (0013)" file="zmx/test/windows/agterm.Tests.ps1" assertions="0" time="0.264" />
+    <testcase name="ZMX_HOLD_UNTIL_ATTACH (0013).does not pass the variable to the command" status="Passed" classname="ZMX_HOLD_UNTIL_ATTACH (0013)" file="zmx/test/windows/agterm.Tests.ps1" assertions="0" time="2.097" />
+  </testsuite>
+  <testsuite name="D:\a\zmx-win\zmx-win\zmx\test\windows\attach.Tests.ps1" tests="2" errors="0" failures="1" hostname="runnervmadfh8" id="1" skipped="0" disabled="0" package="D:\a\zmx-win\zmx-win\zmx\test\windows\attach.Tests.ps1" time="1.647" timestamp="2026-12-10T13:49:21">
+    <properties>
+      <property name="framework-version" value="6.3.0" />
+      <property name="os-version" value="10.0.26100" />
+      <property name="machine-name" value="runnervmadfh8" />
+      <property name="cwd" value="D:\a\zmx-win\zmx-win" />
+      <property name="user-domain" value="runnervmadfh8" />
+      <property name="user" value="runneradmin" />
+      <property name="junit-version" value="4" />
+      <property name="clr-version" value="10.0.15" />
+      <property name="platform" value="Microsoft Windows Server 2025 Datacenter|C:\Windows|\Device\Harddisk0\Partition3" />
+    </properties>
+    <testcase name="attach from another process.finds the shell an earlier attach started and attaches to it" status="Failed" classname="attach from another process" file="zmx/test/windows/attach.Tests.ps1" assertions="0" time="0.816">
+      <failure message="Expected strings to be the same, but they were different.&#xD;&#xA;Expected length: 7&#xD;&#xA;Actual length:   9&#xD;&#xA;Strings differ at index 0.&#xD;&#xA;Expected: 'zmx.exe'&#xD;&#xA;But was:  'agmux.exe'&#xD;&#xA;           ^">at (Get-CimInstance Win32_Process -Filter "ProcessId=$daemon").Name | Should -Be 'zmx.exe', D:\a\zmx-win\zmx-win\zmx\test\windows\attach.Tests.ps1:27</failure>
+    </testcase>
+    <testcase name="role report through ConPTY.reaches the terminal after a re-attach replays the session title" status="Passed" classname="role report through ConPTY" file="zmx/test/windows/attach.Tests.ps1" assertions="0" time="0.768" />
+  </testsuite>
+  <testsuite name="D:\a\zmx-win\zmx-win\zmx\test\windows\cli.Tests.ps1" tests="34" errors="0" failures="0" hostname="runnervmadfh8" id="2" skipped="0" disabled="0" package="D:\a\zmx-win\zmx-win\zmx\test\windows\cli.Tests.ps1" time="8.237" timestamp="2026-12-10T13:49:22">
+    <properties>
+      <property name="framework-version" value="6.3.0" />
+      <property name="os-version" value="10.0.26100" />
+      <property name="machine-name" value="runnervmadfh8" />
+      <property name="cwd" value="D:\a\zmx-win\zmx-win" />
+      <property name="user-domain" value="runnervmadfh8" />
+      <property name="user" value="runneradmin" />
+      <property name="junit-version" value="4" />
+      <property name="clr-version" value="10.0.15" />
+      <property name="platform" value="Microsoft Windows Server 2025 Datacenter|C:\Windows|\Device\Harddisk0\Partition3" />
+    </properties>
+    <testcase name="invalid commands exit non-zero.unknown command foo" status="Passed" classname="invalid commands exit non-zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.200" />
+    <testcase name="invalid commands exit non-zero.unknown command not-a-real-command" status="Passed" classname="invalid commands exit non-zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.163" />
+    <testcase name="invalid commands exit non-zero.completions with an unknown shell" status="Passed" classname="invalid commands exit non-zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.189" />
+    <testcase name="invalid commands exit non-zero.completions without a shell" status="Passed" classname="invalid commands exit non-zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.196" />
+    <testcase name="invalid commands exit non-zero.kill without a session name" status="Passed" classname="invalid commands exit non-zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.261" />
+    <testcase name="invalid commands exit non-zero.wait without a session name" status="Passed" classname="invalid commands exit non-zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.237" />
+    <testcase name="invalid commands exit non-zero.tail without a session name" status="Passed" classname="invalid commands exit non-zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.210" />
+    <testcase name="invalid commands exit non-zero.send without a session name" status="Passed" classname="invalid commands exit non-zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.193" />
+    <testcase name="invalid commands exit non-zero.print without a session name" status="Passed" classname="invalid commands exit non-zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.217" />
+    <testcase name="invalid commands exit non-zero.write without a session name" status="Passed" classname="invalid commands exit non-zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.198" />
+    <testcase name="invalid commands exit non-zero.history without a session name" status="Passed" classname="invalid commands exit non-zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.220" />
+    <testcase name="invalid commands exit non-zero.get without a session name" status="Passed" classname="invalid commands exit non-zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.183" />
+    <testcase name="invalid commands exit non-zero.set without a session name" status="Passed" classname="invalid commands exit non-zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.204" />
+    <testcase name="invalid commands exit non-zero.clear without a session name" status="Passed" classname="invalid commands exit non-zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.279" />
+    <testcase name="invalid commands exit non-zero.print-env without a session name" status="Passed" classname="invalid commands exit non-zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.201" />
+    <testcase name="invalid commands exit non-zero.detach outside a session" status="Passed" classname="invalid commands exit non-zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.223" />
+    <testcase name="invalid commands exit non-zero.write without a file path" status="Passed" classname="invalid commands exit non-zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.189" />
+    <testcase name="invalid commands exit non-zero.attach with --labels and no value" status="Passed" classname="invalid commands exit non-zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.212" />
+    <testcase name="valid commands exit zero.help" status="Passed" classname="valid commands exit zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.204" />
+    <testcase name="valid commands exit zero.version reports the sandbox socket dir" status="Passed" classname="valid commands exit zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.239" />
+    <testcase name="valid commands exit zero.completions bash" status="Passed" classname="valid commands exit zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.236" />
+    <testcase name="valid commands exit zero.completions zsh" status="Passed" classname="valid commands exit zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.242" />
+    <testcase name="valid commands exit zero.completions fish" status="Passed" classname="valid commands exit zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.217" />
+    <testcase name="valid commands exit zero.attach --help and -h print usage without creating a session" status="Passed" classname="valid commands exit zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.541" />
+    <testcase name="valid commands exit zero.run --help and -h print usage without creating a session" status="Passed" classname="valid commands exit zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.315" />
+    <testcase name="valid commands exit zero.send --help and -h print usage without creating a session" status="Passed" classname="valid commands exit zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.290" />
+    <testcase name="valid commands exit zero.print --help and -h print usage without creating a session" status="Passed" classname="valid commands exit zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.257" />
+    <testcase name="valid commands exit zero.write --help and -h print usage without creating a session" status="Passed" classname="valid commands exit zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.292" />
+    <testcase name="valid commands exit zero.kill --help and -h print usage without creating a session" status="Passed" classname="valid commands exit zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.273" />
+    <testcase name="valid commands exit zero.wait --help and -h print usage without creating a session" status="Passed" classname="valid commands exit zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.246" />
+    <testcase name="valid commands exit zero.tail --help and -h print usage without creating a session" status="Passed" classname="valid commands exit zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.260" />
+    <testcase name="valid commands exit zero.history --help and -h print usage without creating a session" status="Passed" classname="valid commands exit zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.265" />
+    <testcase name="valid commands exit zero.list --help and -h print usage without creating a session" status="Passed" classname="valid commands exit zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.253" />
+    <testcase name="valid commands exit zero.completions --help and -h print usage without creating a session" status="Passed" classname="valid commands exit zero" file="zmx/test/windows/cli.Tests.ps1" assertions="0" time="0.255" />
+  </testsuite>
+  <testsuite name="D:\a\zmx-win\zmx-win\zmx\test\windows\session.Tests.ps1" tests="20" errors="0" failures="0" hostname="runnervmadfh8" id="3" skipped="0" disabled="0" package="D:\a\zmx-win\zmx-win\zmx\test\windows\session.Tests.ps1" time="11.080" timestamp="2026-12-10T13:49:31">
+    <properties>
+      <property name="framework-version" value="6.3.0" />
+      <property name="os-version" value="10.0.26100" />
+      <property name="machine-name" value="runnervmadfh8" />
+      <property name="cwd" value="D:\a\zmx-win\zmx-win" />
+      <property name="user-domain" value="runnervmadfh8" />
+      <property name="user" value="runneradmin" />
+      <property name="junit-version" value="4" />
+      <property name="clr-version" value="10.0.15" />
+      <property name="platform" value="Microsoft Windows Server 2025 Datacenter|C:\Windows|\Device\Harddisk0\Partition3" />
+    </properties>
+    <testcase name="run.creates a session" status="Passed" classname="run" file="zmx/test/windows/session.Tests.ps1" assertions="0" time="0.464" />
+    <testcase name="run.sends a command to an existing session" status="Passed" classname="run" file="zmx/test/windows/session.Tests.ps1" assertions="0" time="0.470" />
+    <testcase name="run.blocks until the command completes and reports its exit code" status="Passed" classname="run" file="zmx/test/windows/session.Tests.ps1" assertions="0" time="0.409" />
+    <testcase name="run.passes a -d after the command to the command" status="Passed" classname="run" file="zmx/test/windows/session.Tests.ps1" assertions="0" time="0.390" />
+    <testcase name="run.requires a command" status="Passed" classname="run" file="zmx/test/windows/session.Tests.ps1" assertions="0" time="0.206" />
+    <testcase name="run.does not truncate history when a long command line creates the session" status="Passed" classname="run" file="zmx/test/windows/session.Tests.ps1" assertions="0" time="0.421" />
+    <testcase name="list.reports no sessions in an empty dir" status="Passed" classname="list" file="zmx/test/windows/session.Tests.ps1" assertions="0" time="0.265" />
+    <testcase name="list.shows session details" status="Passed" classname="list" file="zmx/test/windows/session.Tests.ps1" assertions="0" time="0.457" />
+    <testcase name="list.--short lists every session by name" status="Passed" classname="list" file="zmx/test/windows/session.Tests.ps1" assertions="0" time="0.533" />
+    <testcase name="list.keeps sessions of one ZMX_DIR invisible to another" status="Passed" classname="list" file="zmx/test/windows/session.Tests.ps1" assertions="0" time="0.414" />
+    <testcase name="kill.removes a session and ends its daemon" status="Passed" classname="kill" file="zmx/test/windows/session.Tests.ps1" assertions="0" time="0.442" />
+    <testcase name="kill.kills several sessions at once" status="Passed" classname="kill" file="zmx/test/windows/session.Tests.ps1" assertions="0" time="0.502" />
+    <testcase name="kill.--force cleans up after a daemon that died" status="Passed" classname="kill" file="zmx/test/windows/session.Tests.ps1" assertions="0" time="0.437" />
+    <testcase name="kill.survives creating and killing sessions in a row" status="Passed" classname="kill" file="zmx/test/windows/session.Tests.ps1" assertions="0" time="1.365" />
+    <testcase name="history, wait, send and print.history captures session output" status="Passed" classname="history, wait, send and print" file="zmx/test/windows/session.Tests.ps1" assertions="0" time="0.439" />
+    <testcase name="history, wait, send and print.wait returns once the command completes" status="Passed" classname="history, wait, send and print" file="zmx/test/windows/session.Tests.ps1" assertions="0" time="0.435" />
+    <testcase name="history, wait, send and print.send types piped stdin into the session" status="Passed" classname="history, wait, send and print" file="zmx/test/windows/session.Tests.ps1" assertions="0" time="0.471" />
+    <testcase name="history, wait, send and print.send without a text argument fails" status="Passed" classname="history, wait, send and print" file="zmx/test/windows/session.Tests.ps1" assertions="0" time="0.440" />
+    <testcase name="history, wait, send and print.print puts text into the terminal state" status="Passed" classname="history, wait, send and print" file="zmx/test/windows/session.Tests.ps1" assertions="0" time="0.538" />
+    <testcase name="history, wait, send and print.write delivers a file larger than the console input buffer whole" status="Passed" classname="history, wait, send and print" file="zmx/test/windows/session.Tests.ps1" assertions="0" time="1.914" />
+  </testsuite>
+  <testsuite name="D:\a\zmx-win\zmx-win\zmx\test\windows\ssh.Tests.ps1" tests="10" errors="0" failures="0" hostname="runnervmadfh8" id="4" skipped="0" disabled="0" package="D:\a\zmx-win\zmx-win\zmx\test\windows\ssh.Tests.ps1" time="15.776" timestamp="2026-12-10T13:49:42">
+    <properties>
+      <property name="framework-version" value="6.3.0" />
+      <property name="os-version" value="10.0.26100" />
+      <property name="machine-name" value="runnervmadfh8" />
+      <property name="cwd" value="D:\a\zmx-win\zmx-win" />
+      <property name="user-domain" value="runnervmadfh8" />
+      <property name="user" value="runneradmin" />
+      <property name="junit-version" value="4" />
+      <property name="clr-version" value="10.0.15" />
+      <property name="platform" value="Microsoft Windows Server 2025 Datacenter|C:\Windows|\Device\Harddisk0\Partition3" />
+    </properties>
+    <testcase name="zmx behind sshd.creates a detached session over ssh -T that outlives the connection" status="Passed" classname="zmx behind sshd" file="zmx/test/windows/ssh.Tests.ps1" assertions="0" time="3.665" />
+    <testcase name="zmx behind sshd.attaches under sshd's pseudo console and runs what the client types" status="Passed" classname="zmx behind sshd" file="zmx/test/windows/ssh.Tests.ps1" assertions="0" time="0.967" />
+    <testcase name="zmx behind sshd.passes a resize of the client's terminal through to the session" status="Passed" classname="zmx behind sshd" file="zmx/test/windows/ssh.Tests.ps1" assertions="0" time="6.420" />
+    <testcase name="zmx behind sshd.keeps the session when the ssh client is gone, and a new attach finds its screen" status="Passed" classname="zmx behind sshd" file="zmx/test/windows/ssh.Tests.ps1" assertions="0" time="1.211" />
+    <testcase name="zmx behind sshd.fails an attach whose session is gone without leaving one behind" status="Passed" classname="zmx behind sshd" file="zmx/test/windows/ssh.Tests.ps1" assertions="0" time="0.495" />
+    <testcase name="zmx behind sshd with Git Bash as DefaultShell.runs a command through Git Bash" status="Passed" classname="zmx behind sshd with Git Bash as DefaultShell" file="zmx/test/windows/ssh.Tests.ps1" assertions="0" time="0.615" />
+    <testcase name="zmx behind sshd with Git Bash as DefaultShell.runs only the first word of agterm's single-quoted line" status="Passed" classname="zmx behind sshd with Git Bash as DefaultShell" file="zmx/test/windows/ssh.Tests.ps1" assertions="0" time="0.535" />
+    <testcase name="zmx behind sshd with Git Bash as DefaultShell.hands bash the double quotes of a one-word line without a pty" status="Passed" classname="zmx behind sshd with Git Bash as DefaultShell" file="zmx/test/windows/ssh.Tests.ps1" assertions="0" time="0.307" />
+    <testcase name="zmx behind sshd with Git Bash as DefaultShell.attaches with agterm's attach line passed as one word" status="Passed" classname="zmx behind sshd with Git Bash as DefaultShell" file="zmx/test/windows/ssh.Tests.ps1" assertions="0" time="0.768" />
+    <testcase name="zmx behind sshd with Git Bash as DefaultShell.shows agterm's guard, passed as one word, for a session that is gone and leaves none behind" status="Passed" classname="zmx behind sshd with Git Bash as DefaultShell" file="zmx/test/windows/ssh.Tests.ps1" assertions="0" time="0.715" />
+  </testsuite>
+  <testsuite name="D:\a\zmx-win\zmx-win\zmx\test\windows\windows.Tests.ps1" tests="8" errors="0" failures="0" hostname="runnervmadfh8" id="5" skipped="1" disabled="0" package="D:\a\zmx-win\zmx-win\zmx\test\windows\windows.Tests.ps1" time="4.229" timestamp="2026-12-10T13:49:58">
+    <properties>
+      <property name="framework-version" value="6.3.0" />
+      <property name="os-version" value="10.0.26100" />
+      <property name="machine-name" value="runnervmadfh8" />
+      <property name="cwd" value="D:\a\zmx-win\zmx-win" />
+      <property name="user-domain" value="runnervmadfh8" />
+      <property name="user" value="runneradmin" />
+      <property name="junit-version" value="4" />
+      <property name="clr-version" value="10.0.15" />
+      <property name="platform" value="Microsoft Windows Server 2025 Datacenter|C:\Windows|\Device\Harddisk0\Partition3" />
+    </properties>
+    <testcase name="run argument quoting.keeps an argument with spaces as one argument" status="Passed" classname="run argument quoting" file="zmx/test/windows/windows.Tests.ps1" assertions="0" time="0.417" />
+    <testcase name="run argument quoting.passes an argument without spaces verbatim" status="Passed" classname="run argument quoting" file="zmx/test/windows/windows.Tests.ps1" assertions="0" time="0.343" />
+    <testcase name="cwd.list reports a drive-letter cwd as an OSC 7 URI with the host" status="Passed" classname="cwd" file="zmx/test/windows/windows.Tests.ps1" assertions="0" time="0.396" />
+    <testcase name="cwd.a new session starts in a cwd whose name needed escaping" status="Passed" classname="cwd" file="zmx/test/windows/windows.Tests.ps1" assertions="0" time="0.389" />
+    <testcase name="cwd.an OSC 7 from the session replaces the cwd, remote host included" status="Skipped" classname="cwd" file="zmx/test/windows/windows.Tests.ps1" assertions="0" time="0.137">
+      <skipped message="cmd cannot emit an escape sequence from a typed line">at &lt;ScriptBlock&gt;, D:\a\zmx-win\zmx-win\zmx\test\windows\windows.Tests.ps1:46</skipped>
+    </testcase>
+    <testcase name="attach and detach.counts an attached client and keeps the session after it detaches" status="Passed" classname="attach and detach" file="zmx/test/windows/windows.Tests.ps1" assertions="0" time="0.510" />
+    <testcase name="attach and detach.keeps running commands across re-attaches at the same and a new size" status="Passed" classname="attach and detach" file="zmx/test/windows/windows.Tests.ps1" assertions="0" time="1.409" />
+    <testcase name="labels.set, get and clear a label" status="Passed" classname="labels" file="zmx/test/windows/windows.Tests.ps1" assertions="0" time="0.572" />
+  </testsuite>
+</testsuites>

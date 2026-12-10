@@ -13,7 +13,7 @@ agmux attach work [CMD...]      # attach, creating it through the agmux daemon i
 agmux kill work
 ```
 
-Stage 2 runs on Linux only; see the design's stage sections for what is missing.
+Linux and Windows (ConPTY, amd64 and arm64); macOS has no pty host yet. See the design's stage sections.
 
 
 ## Black-box parity with zmx
@@ -21,3 +21,10 @@ Stage 2 runs on Linux only; see the design's stage sections for what is missing.
 `scripts/blackbox.sh ZMX AGMUX ZMX_TESTS CHECK_PY RESULTS` runs zmx's own suites (zmx-win's `test/*.bats` and
 agterm's `scripts/zmx-patches/check.py`) against real zmx and against an agmux daemon, through
 `scripts/zmx-shim.sh`, and writes a side-by-side `summary.md`.
+
+On Windows, `.github/workflows/agmux-windows.yml` does the same with zmx-win's Pester suite, through
+`cmd/zmxshim` (a Go port of the shim that refuses to let a failed agmux create fall through to a zmx daemon), and
+runs `scripts/bench-windows.ps1`. A Windows build from Linux:
+
+    scripts/fetch-ghostty-vt.sh --windows amd64
+    GOOS=windows GOARCH=amd64 CGO_ENABLED=1 CC="zig cc -target x86_64-windows-gnu" go build -tags ghosttyvt ./cmd/agmux

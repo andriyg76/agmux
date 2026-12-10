@@ -76,7 +76,25 @@ Not yet:
 - Switch carries no cwd.
 - A Create that reaches a daemon after its last session ended but before it exits is lost to the exit; the
   client then retries against a fresh daemon only when the call itself fails.
-- macOS pty (`ptyhost_other.go`) and ConPTY; Windows shell syntax for Run and Write.
+- macOS pty (`ptyhost_other.go`).
+- On Windows each session's ConPTY output is a blocking anonymous pipe, so the daemon holds about two OS threads a
+  session (206 for 100); overlapped named pipes would let Go's poller take them.
+- zmx-win's test of the process tree expects the daemon to be named `zmx.exe`; agmux's is `agmux.exe`.
+
+## Stage 4w (Windows)
+
+- `ptyhost_windows.go`: ConPTY with a Job object (`KILL_ON_JOB_CLOSE`) per program; the program starts suspended
+  and a hold resumes it or ends the job. Each session costs a `conhost.exe`, on zmx-win and agmux alike.
+- The daemon starts outside the client's job when the job allows breakaway, else inside it (a CI runner's job
+  refuses breakaway), as zmx-win's daemonize does.
+- Run and Write type in the session shell's syntax, chosen by its program name as zmx-win's `ShellKind`: POSIX,
+  PowerShell (`$LASTEXITCODE` zeroed first; write chunks read by a reader the daemon waits for) or cmd (`%errorlevel%`
+  on its own line; write chunks collected for `certutil -decode`).
+- A cwd is reported as `file://host/D:/dir`, as zmx-win does.
+- Built on Linux: cgo with `zig cc -target <arch>-windows-gnu` against the release's windows-gnu libghostty-vt, so
+  the exe needs only system DLLs. `.github/workflows/agmux-windows.yml` builds amd64 and arm64, runs zmx-win's
+  Pester suite (`test/windows` on the `windows` branch) against zmx.exe and against agmux behind `cmd/zmxshim`, and
+  runs `scripts/bench-windows.ps1`.
 
 ## Roles
 
