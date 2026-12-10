@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -60,6 +61,12 @@ type Session struct {
 
 	exited   bool // the program ended by itself, not by Kill
 	draining bool
+
+	task   task
+	labels map[string]string
+	in     *ptyInput
+	cwd    string // OSC 7 URI form, as `zmx list` shows it
+	log    *log.Logger
 }
 
 type client struct {
@@ -72,7 +79,8 @@ type client struct {
 	claimOnInit bool
 	token       string
 	reclaimFrom string
-	told        int // the role last sent, -1 for none
+	told        int    // the role last sent, -1 for none
+	env         string // tracked environment an attach reported (EnvSet), read back by print-env
 }
 
 type event struct {
@@ -128,10 +136,18 @@ func Start(cfg Config) (*Session, error) {
 		clients:  map[*client]struct{}{},
 		size:     wire.Resize{Rows: cfg.Spec.Rows, Cols: cfg.Spec.Cols},
 		gate:     gateW,
+		labels:   map[string]string{},
+		log:      sessionLog(cfg.Dir, cfg.Name),
+		in:       newPtyInput(p),
+		task:     task{code: -1},
+	}
+	if cfg.Spec.Dir != "" {
+		s.setCwd(cfg.Spec.Dir)
 	}
 	if gateW != nil {
 		s.holdTimer = time.AfterFunc(cfg.Hold, func() { s.post(event{kind: evHoldExpired}) })
 	}
+	go s.in.run(s.stopping)
 	go s.readPty()
 	go s.accept()
 	go s.loop()
@@ -188,7 +204,7 @@ func (s *Session) readClient(c *client) {
 		f, err := r.Next()
 		if err != nil {
 			if !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
-				log.Printf("%s: client: %v", s.cfg.Name, err)
+				s.log.Printf("client: %v", err)
 			}
 			s.post(event{kind: evGone, client: c})
 			return
@@ -222,7 +238,7 @@ func (s *Session) send(c *client, tag wire.Tag, p []byte) {
 	case c.out <- wire.AppendFrame(nil, tag, p):
 	default: // a client this far behind is dropped rather than stalling the session
 		c.pending.Add(-1)
-		log.Printf("%s: dropping a client that stopped reading", s.cfg.Name)
+		s.log.Printf("dropping a client that stopped reading")
 		s.drop(c)
 	}
 }
@@ -271,12 +287,12 @@ func (s *Session) loop() {
 			replies := s.vt.Feed(ev.data)
 			// an attached terminal answers the program's queries itself; two answers would reach it (0006)
 			if len(replies) > 0 && !s.hasTerminal() {
-				_, _ = s.pty.Write(replies)
+				s.queueInput(replies)
 			}
-			for c := range s.clients {
-				if c.terminal {
-					s.send(c, wire.TagOutput, ev.data)
-				}
+			s.trackCwd()
+			s.scanTask(ev.data)
+			for c := range s.clients { // one-shot clients too: `zmx run` and `tail` read the output
+				s.send(c, wire.TagOutput, ev.data)
 			}
 		case evJoin:
 			s.clients[ev.client] = struct{}{}
@@ -309,7 +325,7 @@ func (s *Session) loop() {
 		}
 		if s.draining && (!s.unsent() || !time.Now().Before(drainUntil)) {
 			if s.unsent() {
-				log.Printf("%s: exit drain deadline passed with output unsent", s.cfg.Name)
+				s.log.Printf("exit drain deadline passed with output unsent")
 			}
 			s.shutdown()
 			return
@@ -379,6 +395,26 @@ func (s *Session) handle(c *client, f wire.Frame) bool {
 		}
 	case wire.TagScreen:
 		s.screen(c, f.Payload)
+	case wire.TagRun:
+		s.run(c, f.Payload)
+	case wire.TagSend:
+		s.queueInput(f.Payload)
+	case wire.TagOutput:
+		s.print(f.Payload)
+	case wire.TagWrite:
+		s.write(c, f.Payload)
+	case wire.TagLabelGet:
+		s.labelGet(c)
+	case wire.TagLabelSet:
+		s.labelSet(c, f.Payload)
+	case wire.TagLabelClear:
+		clear(s.labels)
+		s.send(c, wire.TagAck, nil)
+	case wire.TagEnvGet:
+		s.envGet(c)
+	case wire.TagEnvSet:
+		c.env = string(f.Payload)
+		s.send(c, wire.TagAck, nil)
 	case wire.TagKill:
 		s.cancelHold()
 		_ = s.pty.Kill()
@@ -429,7 +465,7 @@ func (s *Session) input(c *client, p []byte) {
 	default:
 		return
 	}
-	_, _ = s.pty.Write(p)
+	s.queueInput(p)
 }
 
 func (s *Session) identity(c *client, p []byte) {
@@ -493,8 +529,8 @@ func (s *Session) notifyRoles() {
 func (s *Session) typeKeys(c *client, p []byte) {
 	keys, err := s.vt.EncodeTyped(p)
 	result := wire.TypeRejected
-	if err == nil && len(keys) > 0 && len(keys) <= ptyWriteMax {
-		_, _ = s.pty.Write(keys)
+	if err == nil && len(keys) > 0 && s.in.queued()+len(keys) <= ptyWriteMax {
+		s.queueInput(keys)
 		result = wire.TypeAccepted
 	}
 	s.send(c, wire.TagType, []byte{byte(result)})
@@ -557,13 +593,17 @@ func (s *Session) resize(r wire.Resize) {
 }
 
 func (s *Session) info() wire.Info {
-	return wire.Info{
+	i := wire.Info{
 		Clients:   uint64(len(s.clients) - 1), // the asking connection is not counted, as zmx
 		PID:       int32(s.pty.PID()),
 		Cmd:       strings.Join(s.cfg.Spec.Argv, " "),
-		Cwd:       s.cfg.Spec.Dir,
+		Cwd:       s.cwd,
 		CreatedAt: uint64(s.created.Unix()),
 	}
+	if s.task.code >= 0 {
+		i.TaskEndedAt, i.TaskExitCode = s.task.endedAt, uint8(s.task.code)
+	}
+	return i
 }
 
 // shutdown reaps the program and what it left in its process group, records an exit the program made by
@@ -607,4 +647,15 @@ func writeExitRecord(path string) {
 	if err := os.Rename(tmp, path); err != nil {
 		log.Printf("cannot publish exit record %s: %v", path, err)
 	}
+}
+
+// sessionLog writes to ZMX_DIR/logs/<name>.log as zmx does, so what a test or a person greps there is the same.
+func sessionLog(dir, name string) *log.Logger {
+	logs := filepath.Join(dir, "logs")
+	_ = os.MkdirAll(logs, 0o700)
+	f, err := os.OpenFile(filepath.Join(logs, name+".log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return log.New(log.Writer(), name+": ", log.LstdFlags)
+	}
+	return log.New(f, "", log.LstdFlags)
 }

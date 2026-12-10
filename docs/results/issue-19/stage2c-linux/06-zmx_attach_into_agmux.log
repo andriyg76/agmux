@@ -1,0 +1,6 @@
+# zmx attach into an agmux session: input and detach
+$ drive zmx-into-a1 w:echo via-zmx-$((40+3))\r;d /tmp/claude-0/-home-user/c207f8d0-f1ef-591e-8290-059ee4979613/scratchpad/srv/x/zmx attach a1
+0
+[exit 0]
+grep 'via-zmx-43' in zmx-into-a1.out: found
+== PASS

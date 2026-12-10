@@ -179,6 +179,15 @@ func (t *Terminal) Alternate() bool {
 	return s == C.GHOSTTY_TERMINAL_SCREEN_ALTERNATE
 }
 
+// Pwd is the last OSC 7 value the program reported, "" for none; it is the terminal's copy, never cached.
+func (t *Terminal) Pwd() string {
+	var s C.GhosttyString
+	if C.ghostty_terminal_get(t.t, C.GHOSTTY_TERMINAL_DATA_PWD, unsafe.Pointer(&s)) != C.GHOSTTY_SUCCESS || s.len == 0 {
+		return ""
+	}
+	return string(bytes.TrimRight(C.GoBytes(unsafe.Pointer(s.ptr), C.int(s.len)), "\x00"))
+}
+
 func (t *Terminal) Close() {
 	C.ghostty_formatter_free(t.f)
 	C.ghostty_terminal_free(t.t)

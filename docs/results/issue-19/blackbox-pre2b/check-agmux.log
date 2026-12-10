@@ -1,0 +1,60 @@
+FAIL first attach is told it leads :: []
+PASS pty has the first client's grid
+FAIL claiming attach is told it leads :: []
+FAIL the old leader is told it follows :: []
+FAIL pty took the claimer's grid :: [b'2', b'83', b'30', b'2', b'0', b'0']
+FAIL a follower's typing is dropped :: b'4 83 30 2 2 0\n# echo FROM-FOLLOWER\nFROM-FOLLOWER\n#'
+FAIL and does not take the grid back :: [b'4', b'83', b'30', b'2', b'2', b'0']
+FAIL type is accepted and runs :: b'4 83 30 2 2 0\n# echo FROM-FOLLOWER\nFROM-FOLLOWER\n#'
+PASS screen header carries six fields
+FAIL a bare carriage return is accepted :: b'error: type failed for "e2e": Unsupported\n'
+PASS empty input is refused
+FAIL the opt-in variable does not reach the shell :: b'4 83 30 2 2 0\n# echo FROM-FOLLOWER\nFROM-FOLLOWER\n#'
+FAIL the leader leaving reports unowned :: []
+FAIL a reconnect takes back the lead its dropped attach holds
+FAIL naming another attach takes nothing
+FAIL a vacant pane goes to the next attach
+FAIL a reconnect takes back a lead an unused attach filled
+FAIL the pane is vacant again for the next attach
+FAIL an attach that only got a Ctrl-C keeps the lead
+PASS screen on a missing session fails
+FAIL a replayed gap the program skipped is unstyled and the run resumes after it :: b'\x1b[0m\x1b[2J\x1b[H\x1b[3g\x1b[9G\x1bH\x1b[17G\x1bH\x1b[25G\x1bH\x1b[33G\x1bH\x1b[41G\x1bH\x1b[49G\x1bH\x1b[57G\x1bH\x1b[65G\x1bH\x1b[73G\x1bH\x1b[81G\x1bH\x1b[H# echo FROM-FOLLOWER\r\nFROM-FOLLOWER\r\n# \x1b[3;3H\x1b[0m'
+FAIL replayed spaces the program wrote keep their style :: b'\x1b[0m\x1b[2J\x1b[H\x1b[3g\x1b[9G\x1bH\x1b[17G\x1bH\x1b[25G\x1bH\x1b[33G\x1bH\x1b[41G\x1bH\x1b[49G\x1bH\x1b[57G\x1bH\x1b[65G\x1bH\x1b[73G\x1bH\x1b[81G\x1bH\x1b[H# echo FROM-FOLLOWER\r\nFROM-FOLLOWER\r\n# \x1b[3;3H\x1b[0m'
+PASS a managed client whose session ends leaves the screen and turns reporting off
+PASS an unmanaged client whose session ends still resets the terminal
+PASS a detached create needs no tty
+PASS a detached create of a live session is refused
+FAIL a session that exited is never gone before its record
+FAIL the record marks an exit :: None
+FAIL an exited shell's hangup-ignoring background worker is ended with the session :: 4994
+FAIL the record path does not reach the shell :: b'1 80 24 32 0 0\nE=[/tmp/zmx-e2e-4728/env-record]'
+FAIL a held create starts the daemon but not its command :: b''
+FAIL the first attach releases it at its own size and answers the queries it writes at exec :: b'\x1b[0m\x1b[2J\x1b[H\x1b[3g\x1b[9G\x1bH\x1b[17G\x1bH\x1b[25G\x1bH\x1b[33G\x1bH\x1b[41G\x1bH\x1b[49G\x1bH\x1b[57G\x1bH\x1b[65G\x1bH\x1b[73G\x1bH\x1b[81G\x1bH\x1b[HSIZE=24,80\x1b[2;1H\x1b[0mREPLIES-MISSING\r\n\x1b[0m\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?2031l\x1b[?2048l\x1b]110\x1b\\\x1b]111\x1b\\\x1b]112\x1b\\'
+PASS a hold nobody attaches to releases at its bound
+FAIL a kill while held ends the session before its command runs :: (b'', b'')
+FAIL a hold of zero seconds is refused :: b''
+PASS a killed session writes no record
+PASS a session streaming output is listed and answers
+Traceback (most recent call last):
+  File "/tmp/claude-0/-home-user/c207f8d0-f1ef-591e-8290-059ee4979613/scratchpad/cp/check.py", line 463, in <module>
+    main()
+    ~~~~^^
+  File "/tmp/claude-0/-home-user/c207f8d0-f1ef-591e-8290-059ee4979613/scratchpad/cp/check.py", line 420, in main
+    ran = cli("run", "task", "sh", "-c", "echo TASK-OUT; exit 3")
+  File "/tmp/claude-0/-home-user/c207f8d0-f1ef-591e-8290-059ee4979613/scratchpad/cp/check.py", line 66, in cli
+    return subprocess.run([executable, *args], env=env, input=stdin or b"", capture_output=True, timeout=10)
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/subprocess.py", line 557, in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/subprocess.py", line 1223, in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/subprocess.py", line 2156, in _communicate
+    self._check_timeout(endtime, orig_timeout, stdout, stderr)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/subprocess.py", line 1270, in _check_timeout
+    raise TimeoutExpired(
+    ...<2 lines>...
+            stderr=b''.join(stderr_seq) if stderr_seq else None)
+subprocess.TimeoutExpired: Command '['/home/user/zmx-win/scripts/zmx-shim.sh', 'run', 'task', 'sh', '-c', 'echo TASK-OUT; exit 3']' timed out after 10 seconds

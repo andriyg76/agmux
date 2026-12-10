@@ -15,3 +15,9 @@ agmux kill work
 
 Stage 2 runs on Linux only; see the design's stage sections for what is missing.
 
+
+## Black-box parity with zmx
+
+`scripts/blackbox.sh ZMX AGMUX ZMX_TESTS CHECK_PY RESULTS` runs zmx's own suites (zmx-win's `test/*.bats` and
+agterm's `scripts/zmx-patches/check.py`) against real zmx and against an agmux daemon, through
+`scripts/zmx-shim.sh`, and writes a side-by-side `summary.md`.

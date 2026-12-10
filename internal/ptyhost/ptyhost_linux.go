@@ -102,7 +102,14 @@ func (p *linuxPty) Wait() (ExitStatus, error) {
 // Signal reaches the program's whole process group; it leads its own session (Setsid).
 func (p *linuxPty) Signal(sig syscall.Signal) error { return syscall.Kill(-p.cmd.Process.Pid, sig) }
 
-func (p *linuxPty) Winch() error { return p.Signal(syscall.SIGWINCH) }
+// Winch reaches the terminal's foreground job, which under an interactive shell is not the shell's group.
+func (p *linuxPty) Winch() error {
+	fg, err := unix.IoctlGetInt(int(p.master.Fd()), unix.TIOCGPGRP)
+	if err != nil || fg <= 0 {
+		return p.Signal(syscall.SIGWINCH)
+	}
+	return syscall.Kill(-fg, syscall.SIGWINCH)
+}
 
 func (p *linuxPty) Close() error { return p.master.Close() }
 

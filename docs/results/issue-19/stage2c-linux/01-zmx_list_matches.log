@@ -1,0 +1,20 @@
+# agmux list shows the same sessions and pids as zmx list (zmx daemons)
+$ /tmp/claude-0/-home-user/c207f8d0-f1ef-591e-8290-059ee4979613/scratchpad/srv/x/zmx attach --detached z1 bash --norc --noprofile
+session "z1" created
+[exit 0]
+$ /tmp/claude-0/-home-user/c207f8d0-f1ef-591e-8290-059ee4979613/scratchpad/srv/x/zmx attach --detached z2 sh
+session "z2" created
+[exit 0]
+$ /tmp/claude-0/-home-user/c207f8d0-f1ef-591e-8290-059ee4979613/scratchpad/srv/x/zmx list
+  name=z1	pid=21805	clients=0	created=1796900711	cwd=file://vm/home/user/zmx-win	cmd=bash --norc --noprofile
+  name=z2	pid=21808	clients=0	created=1796900711	cwd=file://vm/home/user/zmx-win	cmd=sh
+[exit 0]
+$ /tmp/claude-0/agmux-2c list
+NAME  PID    CLIENTS  CMD                      CWD
+z1    21805  0        bash --norc --noprofile  file://vm/home/user/zmx-win
+z2    21808  0        sh                       file://vm/home/user/zmx-win
+[exit 0]
+zmx: z1 21805
+z2 21808 | agmux: z1 21805
+z2 21808
+== PASS

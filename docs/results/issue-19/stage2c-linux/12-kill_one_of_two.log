@@ -1,0 +1,17 @@
+# agmux kill ends one session; the daemon keeps the other
+$ drive create-a2 d /tmp/claude-0/agmux-2c attach a2 sh
+0
+[exit 0]
+$ /tmp/claude-0/agmux-2c kill z1
+[exit 0]
+$ /tmp/claude-0/agmux-2c kill a2
+[exit 0]
+$ /tmp/claude-0/agmux-2c list
+NAME  PID    CLIENTS  CMD                      CWD
+a1    21878  0        bash --norc --noprofile  file://vm/home/user/zmx-win
+z2    21808  0        sh                       file://vm/home/user/zmx-win
+[exit 0]
+$ pgrep -f /tmp/claude-0/agmux-2c daemon
+21871
+[exit 0]
+== PASS

@@ -1,0 +1,80 @@
+1..79
+ok 1 unknown command exits non-zero
+ok 2 unknown command alias exits non-zero
+ok 3 completions with invalid shell exits non-zero
+ok 4 completions alias with invalid shell exits non-zero
+ok 5 completions with no argument exits non-zero
+ok 6 get with no argument outside session exits non-zero
+ok 7 set with no argument outside session exits non-zero
+ok 8 clear with no argument outside session exits non-zero
+ok 9 detach outside session exits non-zero
+ok 10 history with no argument outside session exits non-zero
+ok 11 kill with no argument exits non-zero
+ok 12 wait with no argument exits non-zero
+ok 13 tail with no argument exits non-zero
+ok 14 send with no argument exits non-zero
+ok 15 print with no argument exits non-zero
+ok 16 attach with missing labels value exits non-zero
+ok 17 print-env with no argument outside session exits non-zero
+ok 18 write with no argument exits non-zero
+ok 19 write with missing file path exits non-zero
+ok 20 help exits zero
+ok 21 version exits zero
+ok 22 completions with valid shell exits zero
+ok 23 completions --help exits zero
+ok 24 print-env --help exits zero
+ok 25 list: reports the cwd in OSC 7 form, host included
+ok 26 list: shows a remote cwd's host, so SSH is visible
+ok 27 list: reports an OSC 7 URI even when given a plain path
+ok 28 new session starts in a cwd whose name needed escaping
+ok 29 unchanged OSC 7 is not logged again after output or queries
+ok 30 OSC 7 tracks changed directories and returning to a previous directory
+ok 31 kill then immediate run with same name succeeds
+ok 32 set/get: round-trips labels
+ok 33 set: updates existing label
+ok 34 set: rejects reserved key 'name'
+ok 35 set: rejects reserved key 'start_dir'
+ok 36 set: rejects reserved key 'cmd'
+ok 37 set with empty value removes label
+ok 38 clear: removes all labels
+ok 39 clear: cl alias works
+ok 40 set: missing key-value pairs exits non-zero
+ok 41 get: missing key in existing session exits non-zero
+ok 42 get: no session prints error
+ok 43 get: no args prints error
+ok 44 daemon answers DA1 while detached, also after a client has detached
+ok 45 daemon leaves DA1 to the client while one is attached
+ok 46 re-attach at the same size delivers SIGWINCH to foreground process
+ok 47 attach restores the terminal and preserves signal termination
+ok 48 run: creates a session
+ok 49 run: sends command to existing session
+ok 50 run: blocking returns after command completes
+ok 51 run: -d after the command is passed to the command
+ok 52 run: requires a command argument
+ok 53 run --help shows help without creating a session
+ok 54 subcommands handle --help and -h without side effects
+ok 55 send: does not append CR by default
+ok 56 send: requires a session name
+ok 57 send: requires text argument
+ok 58 send: accepts piped stdin
+ok 59 list: no sessions returns cleanly
+ok 60 ls aliases list
+ok 61 list: shows session details
+ok 62 list --short: shows only session names
+ok 63 list --short: empty when no sessions
+ok 64 kill: removes a session
+ok 65 kill: multiple sessions at once
+ok 66 kill --force: removes socket file for dead session
+ok 67 ZMX_DIR isolation: sessions in one dir are invisible to another
+ok 68 history: captures session output
+ok 69 wait: returns after session command completes
+ok 70 churn: create and kill 5 sessions in sequence
+ok 71 print: text appears in history
+ok 72 print: requires a session name
+ok 73 run: long command line does not truncate history when creating session
+ok 74 write: a file larger than the PTY input buffer arrives whole
+ok 75 run: stdin pipe executes command
+ok 76 run: stdin with special characters passes through unmangled
+ok 77 run: multiline stdin script executes all lines
+ok 78 run: stdin with heredoc in script
+ok 79 run: args-only still works

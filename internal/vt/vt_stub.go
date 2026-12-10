@@ -24,3 +24,5 @@ func (t *Terminal) History(format uint8) []byte { return nil }
 func (t *Terminal) EncodeTyped(typed []byte) ([]byte, error) {
 	return append([]byte(nil), typed...), nil
 }
+
+func (t *Terminal) Pwd() string { return "" }

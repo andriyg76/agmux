@@ -40,18 +40,43 @@ ways; concurrent creates start one daemon and one session per name.
 
 `scripts/fetch-ghostty-vt.sh` builds libghostty-vt 1.0.1 offline from its release tarballs (Linux has no prebuilt;
 Zig 0.17.1 from PyPI's `ziglang`) into `deps/ghostty-vt`, and `go build -tags ghosttyvt` links it statically.
-Each session feeds pty output to its terminal; the terminal's replies (DA, DSR, DECRQM) go back to the pty whether
-or not a client is attached. Init replays scrollback and screen as VT with every formatter extra but the palette,
-so the attaching terminal keeps its colors. Screen, History (plain, VT, HTML) and Capture answer as zmx does;
-Capture cuts the full history to the screen plus N rows by line count, so a wrapped line counts as several.
+Each session feeds pty output to its terminal. Init replays scrollback and screen as VT with every formatter
+extra but the palette, so the attaching terminal keeps its colors. Screen, History (plain, VT, HTML) and Capture
+answer as zmx does; Capture cuts the full history to the screen plus N rows by line count, so a wrapped line
+counts as several.
+
+## Stage 2b (agterm patches)
+
+- Leadership (0001, 0008): Manage, Identity and Role; claim on Init, reclaim of a dropped lead, `leader_idle`.
+  Unmanaged clients lead by typing; `isUserInput` and `isLeaderUse` are ported byte for byte
+  (`internal/session/input.go`).
+- Type encodes through libghostty-vt's key encoder, CR as a Return press and release.
+- The terminal's replies (DA, DSR, OSC colors) reach the pty only while no terminal client is attached (0006).
+- `ZMX_EXIT_FILE` (0005) is written before the socket closes; a kill writes none.
+- Output drain on exit (0007): 2 s shared deadline; meanwhile only Detach, DetachAll, Kill and Info are served.
+- Hold until attach (0013): the program starts as `agmux __gate`, which keeps its pid, session and tty and
+  execs the real argv when the first leader's Init releases it or the hold expires; a kill closes the gate.
+- The program's process group is killed after it exits, so a hangup-ignoring background worker ends with it.
+
+## Stage 2c (zmx 1.0 commands)
+
+Run with the task exit marker and TaskComplete, Send, print (client Output), Write (POSIX base64 lines),
+labels, tracked env, and the cwd from OSC 7 in zmx's URI form. Output and TaskComplete go to every client, as
+`tail` and `run` read them without Init.
+
+## Black-box parity
+
+zmx's own suites are the oracle: `test/*.bats` on zmx-win's `windows` branch and agterm's
+`scripts/zmx-patches/check.py`. `scripts/zmx-shim.sh` stands in for the zmx binary: a command that would create a
+session has agmux create it, then the real zmx client runs unchanged, so every check drives an agmux daemon.
+Each suite also runs against real zmx as the reference; results are in `docs/results/issue-19/`.
 
 Not yet:
 
-- Type.
-- Managed leadership (0001, 0008), `ZMX_EXIT_FILE` (0005), output drain on exit (0007), Switch.
+- Switch carries no cwd.
 - A Create that reaches a daemon after its last session ended but before it exits is lost to the exit; the
   client then retries against a fresh daemon only when the call itself fails.
-- macOS pty (`ptyhost_other.go`) and ConPTY.
+- macOS pty (`ptyhost_other.go`) and ConPTY; Windows shell syntax for Run and Write.
 
 ## Roles
 

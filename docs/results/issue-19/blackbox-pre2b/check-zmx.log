@@ -1,0 +1,40 @@
+PASS first attach is told it leads
+PASS pty has the first client's grid
+PASS claiming attach is told it leads
+PASS the old leader is told it follows
+PASS pty took the claimer's grid
+PASS a follower's typing is dropped
+PASS and does not take the grid back
+PASS type is accepted and runs
+PASS screen header carries six fields
+PASS a bare carriage return is accepted
+PASS empty input is refused
+PASS the opt-in variable does not reach the shell
+PASS the leader leaving reports unowned
+PASS a reconnect takes back the lead its dropped attach holds
+PASS naming another attach takes nothing
+PASS a vacant pane goes to the next attach
+PASS a reconnect takes back a lead an unused attach filled
+PASS the pane is vacant again for the next attach
+PASS an attach that only got a Ctrl-C keeps the lead
+PASS screen on a missing session fails
+PASS a replayed gap the program skipped is unstyled and the run resumes after it
+PASS replayed spaces the program wrote keep their style
+PASS a managed client whose session ends leaves the screen and turns reporting off
+PASS an unmanaged client whose session ends still resets the terminal
+PASS a detached create needs no tty
+PASS a detached create of a live session is refused
+PASS a session that exited is never gone before its record
+PASS the record marks an exit
+FAIL an exited shell's hangup-ignoring background worker is ended with the session :: 4603
+PASS the record path does not reach the shell
+PASS a held create starts the daemon but not its command
+PASS the first attach releases it at its own size and answers the queries it writes at exec
+PASS a hold nobody attaches to releases at its bound
+PASS a kill while held ends the session before its command runs
+PASS a hold of zero seconds is refused
+PASS a killed session writes no record
+PASS a session streaming output is listed and answers
+PASS run returns a task's code and output and tail follows it on a current daemon
+PASS a SIGTERMed client exits while nobody reads its terminal
+RESULT FAILED

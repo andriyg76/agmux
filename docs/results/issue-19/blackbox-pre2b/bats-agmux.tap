@@ -1,0 +1,261 @@
+1..79
+ok 1 unknown command exits non-zero
+ok 2 unknown command alias exits non-zero
+ok 3 completions with invalid shell exits non-zero
+ok 4 completions alias with invalid shell exits non-zero
+ok 5 completions with no argument exits non-zero
+ok 6 get with no argument outside session exits non-zero
+ok 7 set with no argument outside session exits non-zero
+ok 8 clear with no argument outside session exits non-zero
+ok 9 detach outside session exits non-zero
+ok 10 history with no argument outside session exits non-zero
+ok 11 kill with no argument exits non-zero
+ok 12 wait with no argument exits non-zero
+ok 13 tail with no argument exits non-zero
+ok 14 send with no argument exits non-zero
+ok 15 print with no argument exits non-zero
+ok 16 attach with missing labels value exits non-zero
+ok 17 print-env with no argument outside session exits non-zero
+ok 18 write with no argument exits non-zero
+ok 19 write with missing file path exits non-zero
+ok 20 help exits zero
+ok 21 version exits zero
+ok 22 completions with valid shell exits zero
+ok 23 completions --help exits zero
+ok 24 print-env --help exits zero
+not ok 25 list: reports the cwd in OSC 7 form, host included # timeout after 20s
+# (from function `osc7_session' in file test/cwd.bats, line 20,
+#  in test file test/cwd.bats, line 28)
+#   `osc7_session test-cwd-uri "$dir"' failed due to timeout
+# Terminated
+# killed session test-cwd-uri
+not ok 26 list: shows a remote cwd's host, so SSH is visible # timeout after 20s
+# (in test file test/cwd.bats, line 39)
+#   `"$ZMX" run test-cwd-remote -d sh -c \' failed due to timeout
+# Terminated
+# killed session test-cwd-remote
+not ok 27 list: reports an OSC 7 URI even when given a plain path # timeout after 20s
+# (in test file test/cwd.bats, line 54)
+#   `"$ZMX" run test-cwd-encode -d sleep 30' failed due to timeout
+# Terminated
+# killed session test-cwd-encode
+not ok 28 new session starts in a cwd whose name needed escaping # timeout after 20s
+# (in test file test/cwd.bats, line 67)
+#   `"$ZMX" run test-cwd-chdir -d sh -c 'pwd; sleep 30'' failed due to timeout
+# Terminated
+# killed session test-cwd-chdir
+not ok 29 unchanged OSC 7 is not logged again after output or queries # timeout after 20s
+# (in test file test/cwd.bats, line 80)
+#   `"$ZMX" run "$name" -d sh -c \' failed due to timeout
+# Terminated
+# killed session test-cwd-unchanged
+not ok 30 OSC 7 tracks changed directories and returning to a previous directory # timeout after 20s
+# (in test file test/cwd.bats, line 96)
+#   `"$ZMX" run "$name" -d cat' failed due to timeout
+# Terminated
+# killed session test-cwd-changes
+not ok 31 kill then immediate run with same name succeeds # timeout after 20s
+# (in test file test/kill_run_race.bats, line 16)
+#   `"$ZMX" run race-x -d echo first' failed due to timeout
+# Terminated
+# killed session race-x
+not ok 32 set/get: round-trips labels # timeout after 20s
+# (in test file test/labels.bats, line 11)
+#   `"$ZMX" run test-labels -d sleep 30' failed due to timeout
+# Terminated
+# killed session test-labels
+not ok 33 set: updates existing label # timeout after 20s
+# (in test file test/labels.bats, line 24)
+#   `"$ZMX" run test-update -d sleep 30' failed due to timeout
+# Terminated
+# killed session test-update
+not ok 34 set: rejects reserved key 'name' # timeout after 20s
+# (in test file test/labels.bats, line 39)
+#   `"$ZMX" run test-reserved -d sleep 30' failed due to timeout
+# Terminated
+# killed session test-reserved
+not ok 35 set: rejects reserved key 'start_dir' # timeout after 20s
+# (in test file test/labels.bats, line 48)
+#   `"$ZMX" run test-reserved2 -d sleep 30' failed due to timeout
+# Terminated
+# killed session test-reserved2
+not ok 36 set: rejects reserved key 'cmd' # timeout after 20s
+# (in test file test/labels.bats, line 57)
+#   `"$ZMX" run test-reserved3 -d sleep 30' failed due to timeout
+# Terminated
+# killed session test-reserved3
+not ok 37 set with empty value removes label # timeout after 20s
+# (in test file test/labels.bats, line 66)
+#   `"$ZMX" run test-unset -d sleep 30' failed due to timeout
+# Terminated
+# killed session test-unset
+not ok 38 clear: removes all labels # timeout after 20s
+# (in test file test/labels.bats, line 79)
+#   `"$ZMX" run test-clear -d sleep 30' failed due to timeout
+# Terminated
+# killed session test-clear
+not ok 39 clear: cl alias works # timeout after 20s
+# (in test file test/labels.bats, line 91)
+#   `"$ZMX" run test-clear-alias -d sleep 30' failed due to timeout
+# Terminated
+# killed session test-clear-alias
+not ok 40 set: missing key-value pairs exits non-zero # timeout after 20s
+# (in test file test/labels.bats, line 104)
+#   `"$ZMX" run test-nokv -d sleep 30' failed due to timeout
+# Terminated
+# killed session test-nokv
+not ok 41 get: missing key in existing session exits non-zero # timeout after 20s
+# (in test file test/labels.bats, line 113)
+#   `"$ZMX" run test-getkey -d sleep 30' failed due to timeout
+# Terminated
+# killed session test-getkey
+ok 42 get: no session prints error
+ok 43 get: no args prints error
+not ok 44 daemon answers DA1 while detached, also after a client has detached # timeout after 20s
+# (in test file test/reattach.bats, line 32)
+#   `"$ZMX" run test-da -d bash -c "$(da1_probe 5)"' failed due to timeout
+# Terminated
+# killed session test-da
+not ok 45 daemon leaves DA1 to the client while one is attached # timeout after 20s
+# (in test file test/reattach.bats, line 46)
+#   `"$ZMX" run test-da2 -d bash -c "sleep 1; $(da1_probe 1); sleep 30"' failed due to timeout
+# Terminated
+# killed session test-da2
+not ok 46 re-attach at the same size delivers SIGWINCH to foreground process # timeout after 20s
+# (in test file test/reattach.bats, line 56)
+#   `"$ZMX" run test-winch -d bash -c 'trap "printf \"GOT_%s\n\" WINCH" WINCH; echo READY; while :; do sleep 0.1; done'' failed due to timeout
+# Terminated
+# killed session test-winch
+not ok 47 attach restores the terminal and preserves signal termination
+# (in test file test/reattach.bats, line 73)
+#   `python3 - "$ZMX" 3>&- <<'PY'' failed
+# Traceback (most recent call last):
+#   File "<stdin>", line 23, in <module>
+# AssertionError: (<Signals.SIGTERM: 15>, 'attach timed out', bytearray(b'/home/user/zmx-win/scripts/zmx-shim.sh: line 7: ZMX_REAL: ZMX_REAL must name the real zmx\r\n'))
+/tmp/claude-0/-home-user/c207f8d0-f1ef-591e-8290-059ee4979613/scratchpad/batsnpm/node_modules/bats/libexec/bats-core/bats-exec-test: line 263: kill: (6505) - No such process
+not ok 48 run: creates a session # timeout after 20s
+# (in test file test/session.bats, line 21)
+#   `@test "run: creates a session" {' failed due to timeout
+# killed session test-create
+not ok 49 run: sends command to existing session # timeout after 20s
+# (in test file test/session.bats, line 32)
+#   `"$ZMX" run test-send -d echo first' failed due to timeout
+# Terminated
+# killed session test-send
+not ok 50 run: blocking returns after command completes
+# (in test file test/session.bats, line 44)
+#   `[ "$status" -eq 0 ]' failed
+# killed session test-blocking
+not ok 51 run: -d after the command is passed to the command
+# (in test file test/session.bats, line 50)
+#   `[ "$status" -eq 0 ]' failed
+# killed session test-dash-d
+ok 52 run: requires a command argument
+ok 53 run --help shows help without creating a session
+ok 54 subcommands handle --help and -h without side effects
+/tmp/claude-0/-home-user/c207f8d0-f1ef-591e-8290-059ee4979613/scratchpad/batsnpm/node_modules/bats/libexec/bats-core/bats-exec-test: line 263: kill: (7038) - No such process
+/tmp/claude-0/-home-user/c207f8d0-f1ef-591e-8290-059ee4979613/scratchpad/batsnpm/node_modules/bats/libexec/bats-core/bats-exec-test: line 263: kill: (7081) - No such process
+not ok 55 send: does not append CR by default # timeout after 20s
+# (in test file test/session.bats, line 92)
+#   `"$ZMX" run test-send-raw -d echo ready' failed due to timeout
+# Terminated
+# killed session test-send-raw
+ok 56 send: requires a session name
+not ok 57 send: requires text argument # timeout after 20s
+# (in test file test/session.bats, line 107)
+#   `"$ZMX" run test-send-notext -d true' failed due to timeout
+# Terminated
+# killed session test-send-notext
+not ok 58 send: accepts piped stdin # timeout after 20s
+# (in test file test/session.bats, line 115)
+#   `"$ZMX" run test-send-pipe -d echo ready' failed due to timeout
+# Terminated
+# killed session test-send-pipe
+ok 59 list: no sessions returns cleanly
+ok 60 ls aliases list
+not ok 61 list: shows session details # timeout after 20s
+# (in test file test/session.bats, line 144)
+#   `"$ZMX" run test-list -d echo hello' failed due to timeout
+# Terminated
+# killed session test-list
+not ok 62 list --short: shows only session names # timeout after 20s
+# (in test file test/session.bats, line 154)
+#   `"$ZMX" run test-short-a -d true' failed due to timeout
+# Terminated
+# killed session test-short-a
+ok 63 list --short: empty when no sessions
+not ok 64 kill: removes a session # timeout after 20s
+# (in test file test/session.bats, line 176)
+#   `"$ZMX" run test-kill -d true' failed due to timeout
+# Terminated
+# killed session test-kill
+not ok 65 kill: multiple sessions at once # timeout after 20s
+# (in test file test/session.bats, line 188)
+#   `"$ZMX" run kill-a -d true' failed due to timeout
+# Terminated
+# killed session kill-a
+not ok 66 kill --force: removes socket file for dead session # timeout after 20s
+# (in test file test/session.bats, line 200)
+#   `"$ZMX" run test-force -d true' failed due to timeout
+# Terminated
+# killed session test-force
+not ok 67 ZMX_DIR isolation: sessions in one dir are invisible to another # timeout after 20s
+# (in test file test/session.bats, line 226)
+#   `"$ZMX" run test-isolated -d true' failed due to timeout
+# Terminated
+# killed session test-isolated
+not ok 68 history: captures session output # timeout after 20s
+# (in test file test/session.bats, line 242)
+#   `"$ZMX" run test-hist -d echo "bats-marker-xyzzy"' failed due to timeout
+# Terminated
+# killed session test-hist
+not ok 69 wait: returns after session command completes # timeout after 20s
+# (in test file test/session.bats, line 256)
+#   `"$ZMX" run test-wait -d echo done' failed due to timeout
+# Terminated
+# killed session test-wait
+not ok 70 churn: create and kill 5 sessions in sequence # timeout after 20s
+# (in test file test/session.bats, line 271)
+#   `"$ZMX" run "churn-$i" -d echo "iteration $i"' failed due to timeout
+# Terminated
+# killed session churn-1
+not ok 71 print: text appears in history # timeout after 20s
+# (in test file test/session.bats, line 287)
+#   `"$ZMX" run test-print-hist -d echo ready' failed due to timeout
+# Terminated
+# killed session test-print-hist
+ok 72 print: requires a session name
+not ok 73 run: long command line does not truncate history when creating session # timeout after 20s
+# (in test file test/session.bats, line 307)
+#   `local longcmd="echo 1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890"' failed due to timeout
+# killed session test-long-cmd
+not ok 74 write: a file larger than the PTY input buffer arrives whole
+# (in test file test/session.bats, line 327)
+#   `[ "$status" -eq 0 ]' failed
+# killed session test-write-large
+/tmp/claude-0/-home-user/c207f8d0-f1ef-591e-8290-059ee4979613/scratchpad/batsnpm/node_modules/bats/libexec/bats-core/bats-exec-test: line 263: kill: (9867) - No such process
+not ok 75 run: stdin pipe executes command
+# (in test file test/stdin_run.bats, line 16)
+#   `[ "$status" -eq 0 ]' failed
+# killed session test-stdin-basic
+/tmp/claude-0/-home-user/c207f8d0-f1ef-591e-8290-059ee4979613/scratchpad/batsnpm/node_modules/bats/libexec/bats-core/bats-exec-test: line 263: kill: (9920) - No such process
+not ok 76 run: stdin with special characters passes through unmangled
+# (in test file test/stdin_run.bats, line 25)
+#   `[ "$status" -eq 0 ]' failed
+# killed session test-stdin-special
+/tmp/claude-0/-home-user/c207f8d0-f1ef-591e-8290-059ee4979613/scratchpad/batsnpm/node_modules/bats/libexec/bats-core/bats-exec-test: line 263: kill: (9969) - No such process
+not ok 77 run: multiline stdin script executes all lines
+# (in test file test/stdin_run.bats, line 37)
+#   `[ "$status" -eq 0 ]' failed
+# killed session test-stdin-multi
+/tmp/claude-0/-home-user/c207f8d0-f1ef-591e-8290-059ee4979613/scratchpad/batsnpm/node_modules/bats/libexec/bats-core/bats-exec-test: line 263: kill: (10018) - No such process
+not ok 78 run: stdin with heredoc in script
+# (in test file test/stdin_run.bats, line 52)
+#   `[ "$status" -eq 0 ]' failed
+# killed session test-stdin-heredoc
+/tmp/claude-0/-home-user/c207f8d0-f1ef-591e-8290-059ee4979613/scratchpad/batsnpm/node_modules/bats/libexec/bats-core/bats-exec-test: line 263: kill: (10068) - No such process
+not ok 79 run: args-only still works
+# (in test file test/stdin_run.bats, line 61)
+#   `[ "$status" -eq 0 ]' failed
+# killed session test-args-only
+/tmp/claude-0/-home-user/c207f8d0-f1ef-591e-8290-059ee4979613/scratchpad/batsnpm/node_modules/bats/libexec/bats-core/bats-exec-test: line 263: kill: (10119) - No such process

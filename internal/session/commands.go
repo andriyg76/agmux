@@ -1,0 +1,211 @@
+package session
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/andriyg76/zmx-win/internal/wire"
+)
+
+// The one-shot commands of zmx 1.0 (run, send, print, write, labels, env) and the cwd its list reports.
+// Each mirrors loop.zig's handler of the same name; the shell syntax is POSIX only until Windows lands.
+
+const (
+	taskMarker = "ZMX_TASK_COMPLETED:"
+	writeChunk = 48000 // divisible by 3, so chunks encode with no padding but the last; ~64 KiB a line
+)
+
+type task struct {
+	active  bool
+	id      string
+	code    int // -1 until the marker is seen
+	endedAt uint64
+	carry   []byte // the tail of the previous read, so a marker split across two reads is still found
+}
+
+func (s *Session) run(c *client, p []byte) {
+	var id [2]byte
+	_, _ = rand.Read(id[:])
+	s.task = task{active: true, id: hex.EncodeToString(id[:]), code: -1}
+	if len(p) == 0 {
+		return
+	}
+	cmd := bytes.TrimSuffix(p, []byte("\r"))
+	marker := taskMarker + s.task.id + ":"
+	line := "; echo " + marker + "$?\r"
+	if bytes.Contains(cmd, []byte("<<")) { // a heredoc's delimiter must stand alone on its line
+		line = "\r\necho " + marker + "$?\r"
+	}
+	s.queueInput(append(append([]byte(nil), cmd...), line...))
+	s.send(c, wire.TagAck, nil)
+}
+
+// scanTask looks for the running task's exit marker in pty output, skipping the echoed "$?" form.
+func (s *Session) scanTask(out []byte) {
+	if !s.task.active || s.task.code >= 0 {
+		return
+	}
+	buf := append(s.task.carry, out...)
+	marker := []byte(taskMarker + s.task.id + ":")
+	for from := 0; ; {
+		i := bytes.Index(buf[from:], marker)
+		if i < 0 {
+			break
+		}
+		rest := buf[from+i+len(marker):]
+		end := bytes.IndexAny(rest, "\r\n\x1b")
+		if end < 0 {
+			end = len(rest)
+		}
+		if n, err := strconv.ParseInt(string(rest[:end]), 10, 64); err == nil {
+			code := 255
+			if n >= 0 && n <= 255 {
+				code = int(n)
+			}
+			s.task.code, s.task.endedAt = code, uint64(time.Now().Unix())
+			for o := range s.clients {
+				s.send(o, wire.TagTaskComplete, []byte{byte(code)})
+			}
+			break
+		}
+		from += i + len(marker)
+	}
+	if len(buf) > 32 {
+		buf = buf[len(buf)-32:]
+	}
+	s.task.carry = append([]byte(nil), buf...)
+}
+
+// print injects text into the session's display as if the program wrote it.
+func (s *Session) print(p []byte) {
+	s.vt.Feed(p)
+	s.trackCwd()
+	s.hadOutput = true
+	s.revision++
+	for o := range s.clients {
+		s.send(o, wire.TagOutput, p)
+	}
+	if len(s.clients) > 0 {
+		_ = s.pty.Winch()
+	}
+}
+
+// write types base64 chunks that rebuild the file through the session's shell, so it works over ssh too.
+func (s *Session) write(c *client, p []byte) {
+	if len(p) < 4 {
+		return
+	}
+	n := int(binary.LittleEndian.Uint32(p))
+	if len(p) < 4+n {
+		return
+	}
+	path, content := string(p[4:4+n]), p[4+n:]
+	var lines []byte
+	for off, first := 0, true; off < len(content) || first; first = false {
+		end := min(off+writeChunk, len(content))
+		redirect := "' | base64 -d >> '"
+		if first {
+			redirect = "' | base64 -d > '"
+		}
+		lines = fmt.Appendf(lines, "printf '%%s' '%s%s%s'\r", base64.StdEncoding.EncodeToString(content[off:end]),
+			redirect, path)
+		off = end
+	}
+	s.queueInput(lines)
+	s.send(c, wire.TagAck, nil)
+}
+
+func (s *Session) labelGet(c *client) {
+	keys := make([]string, 0, len(s.labels))
+	for k := range s.labels {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	kv := make([]string, len(keys))
+	for i, k := range keys {
+		kv[i] = k + "=" + s.labels[k]
+	}
+	s.send(c, wire.TagLabelData, []byte(strings.Join(kv, " ")))
+}
+
+// labelSet applies `k=v k2=v2`; an empty value removes the key. Keys are validated by the client, as zmx.
+func (s *Session) labelSet(c *client, p []byte) {
+	rest := string(p)
+	for rest != "" {
+		k, after, ok := strings.Cut(rest, "=")
+		if !ok {
+			break
+		}
+		v, next, _ := strings.Cut(after, " ")
+		if v == "" {
+			delete(s.labels, k)
+		} else {
+			s.labels[k] = v
+		}
+		rest = next
+	}
+	s.send(c, wire.TagAck, nil)
+}
+
+func (s *Session) envGet(c *client) {
+	env := ""
+	if s.leader != nil {
+		env = s.leader.env
+	}
+	s.send(c, wire.TagEnvData, []byte(env))
+}
+
+// trackCwd follows the program's OSC 7, keeping zmx's form: a URI, with this host's name for a local path.
+func (s *Session) trackCwd() {
+	if pwd := s.vt.Pwd(); pwd != "" && pwd != s.cwd {
+		s.setCwd(pwd)
+	}
+}
+
+func (s *Session) setCwd(value string) {
+	if filepath.IsAbs(value) {
+		host, _ := os.Hostname()
+		var b strings.Builder
+		b.WriteString("file://" + host)
+		for i := 0; i < len(value); i++ {
+			if c := value[i]; c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' ||
+				strings.IndexByte("-._~/:@", c) >= 0 {
+				b.WriteByte(c)
+			} else {
+				fmt.Fprintf(&b, "%%%02X", c)
+			}
+		}
+		value = b.String()
+	} else if u, err := url.Parse(value); err != nil || u.Scheme != "file" && u.Scheme != "kitty-shell-cwd" ||
+		!filepath.IsAbs(u.Path) {
+		s.log.Printf("ignoring unusable cwd=%s", value)
+		return
+	}
+	s.cwd = value
+	s.log.Printf("set cwd=%s path=%s", value, localPath(value))
+}
+
+// localPath is the directory a cwd URI names on this host, "" for another host's.
+func localPath(uri string) string {
+	u, err := url.Parse(uri)
+	if err != nil {
+		return ""
+	}
+	host, _ := os.Hostname()
+	short := func(h string) string { h, _, _ = strings.Cut(h, "."); return strings.ToLower(h) }
+	if u.Host == "" || strings.EqualFold(u.Host, "localhost") || short(u.Host) == short(host) {
+		return u.Path
+	}
+	return ""
+}

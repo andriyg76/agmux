@@ -1,0 +1,7 @@
+# a DA query with no client attached is answered by the daemon (needs -tags ghosttyvt)
+$ drive create-d1 d /tmp/claude-0/agmux-2c attach d1 bash --norc --noprofile -c sleep 1.5; stty raw -echo; printf '\033[c'; IFS= read -r -d c -t 3 r; printf '%q' "$r" > /tmp/agmux-check.5zCD/da-reply; sleep 30
+0
+[exit 0]
+$ cat /tmp/agmux-check.5zCD/da-reply
+$'\E[?62;22'[exit 0]
+== PASS

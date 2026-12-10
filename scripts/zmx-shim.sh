@@ -3,8 +3,11 @@
 # A command that would create a session (attach, run) has agmux create it first,
 # then the real zmx client runs unchanged against the agmux daemon.
 # Usage: ZMX_REAL=/path/zmx AGMUX=/path/agmux zmx-shim.sh <zmx args...>
+# A test that clears the environment needs the paths baked in: scripts/blackbox.sh writes a copy with the
+# placeholders below replaced.
 set -u
-: "${ZMX_REAL:?ZMX_REAL must name the real zmx}" "${AGMUX:?AGMUX must name agmux}"
+ZMX_REAL=${ZMX_REAL:-@ZMX_REAL@} AGMUX=${AGMUX:-@AGMUX@}
+[[ $ZMX_REAL != @* && $AGMUX != @* ]] || { echo "zmx-shim: set ZMX_REAL and AGMUX" >&2; exit 2; }
 
 sub=${1-}
 case $sub in
@@ -30,7 +33,7 @@ attach|a|run|r)
     case $sub in
     run|r) "$AGMUX" new "$name" >/dev/null 2>&1 ;;
     *) "$AGMUX" new "$name" "${cmd[@]}" >/dev/null 2>&1 ;;
-    esac
+    esac && echo "session \"${ZMX_SESSION_PREFIX-}$name\" created" # what zmx prints when it creates
   fi
   ;;
 esac
