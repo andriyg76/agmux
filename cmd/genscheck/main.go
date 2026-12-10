@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/andriyg76/zmx-win/internal/gen"
 )
 
 var (
@@ -67,13 +69,12 @@ func gens(dir string) []genInfo {
 	files, _ := filepath.Glob(filepath.Join(dir, ".agmux", "gen-*.json"))
 	var out []genInfo
 	for _, f := range files {
-		ctl := strings.TrimSuffix(f, ".json") + ".ctl"
-		if _, err := os.Stat(ctl); err != nil {
-			continue
-		}
 		b, err := os.ReadFile(f)
 		var g genInfo
-		if err == nil && json.Unmarshal(b, &g) == nil {
+		if err != nil || json.Unmarshal(b, &g) != nil {
+			continue
+		}
+		if _, err := os.Stat(gen.CtlPath(dir, g.PID)); err == nil {
 			out = append(out, g)
 		}
 	}

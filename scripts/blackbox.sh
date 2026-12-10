@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# blackbox.sh: zmx's own test suites against real zmx (the reference) and against agmux, on Linux.
+# blackbox.sh: zmx's own test suites against real zmx (the reference) and against agmux, on Linux or macOS.
 # Usage: scripts/blackbox.sh ZMX AGMUX ZMX_TESTS RESULTS [CHECK_PY]
 #   ZMX_TESTS  the test/ directory of zmx-win's windows branch (git archive origin/windows test)
 #   CHECK_PY   agterm's scripts/zmx-patches/check.py, optional
@@ -23,4 +23,4 @@ for side in zmx agmux; do
     (cd "$out" && timeout 600 python3 -I "$check" "$bin" > "$out/check-$side.log" 2>&1)
   fi
 done
-python3 -I "$root/scripts/suite-summary.py" "$out" "linux/$(uname -m): zmx \`$("$zmx" version 2>/dev/null | head -1 | tr -s ' \t' ' ')\`, agmux \`$("$agmux" version)\`"
+python3 -I "$root/scripts/suite-summary.py" "$out" "$(uname -s | tr "[:upper:]" "[:lower:]")/$(uname -m): zmx \`$("$zmx" version 2>/dev/null | head -1 | tr -s ' \t' ' ')\`, agmux \`$("$agmux" version)\`"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stages libghostty-vt into deps/ghostty-vt/{include,lib} for `go build -tags ghosttyvt`.
 # Linux has no prebuilt release, so it is built offline from the release's source and deps tarballs with Zig
-# from PyPI's ziglang package. macOS: the release's xcframework (not scripted here).
+# from PyPI's ziglang package. macOS stages the release's xcframework, whose macOS slice is universal.
 #   fetch-ghostty-vt.sh --windows amd64|arm64
 # stages the release's windows-gnu zip into deps/ghostty-vt-windows-<arch>, for a cross build with `zig cc`.
 set -euo pipefail
@@ -40,7 +40,25 @@ want="$version $(uname -s) $(uname -m)"
 if [[ -f "$stamp" && "$(cat "$stamp")" == "$want" && -f "$target/lib/libghostty-vt.a" ]]; then
 	exit 0
 fi
-[[ "$(uname -s)" == Linux ]] || { echo "fetch-ghostty-vt.sh: only Linux is scripted" >&2; exit 1; }
+if [[ "$(uname -s)" == Darwin ]]; then
+	zip="ghostty-vt-$version.xcframework.zip"
+	work="$root/build/ghostty-vt-$version-macos"
+	rm -rf "$work" "$target"
+	mkdir -p "$work" "$target/lib"
+	cd "$work"
+	curl -fsSLO "$base/SHA256SUMS"
+	curl -fsSLO "$base/$zip"
+	grep -E " $zip\$" SHA256SUMS | shasum -a 256 -c -
+	unzip -q "$zip"
+	slice=ghostty-vt.xcframework/macos-arm64_x86_64
+	cp -R "$slice/Headers" "$target/include"
+	cp "$slice/libghostty-vt.a" "$target/lib/"
+	echo "$want" > "$stamp"
+	rm -rf "$work"
+	echo "libghostty-vt $version staged in $target"
+	exit 0
+fi
+[[ "$(uname -s)" == Linux ]] || { echo "fetch-ghostty-vt.sh: only Linux, macOS and --windows are scripted" >&2; exit 1; }
 
 work="$root/build/ghostty-vt-$version"
 rm -rf "$work"

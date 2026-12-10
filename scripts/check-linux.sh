@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Checks agmux against a real zmx on Linux and keeps the evidence: one log per check plus summary.md in RESULTS.
+# Checks agmux against a real zmx on Linux or macOS and keeps the evidence: one log per check plus summary.md in RESULTS.
 # usage: scripts/check-linux.sh ZMX AGMUX RESULTS
 # ZMX is a zmx 1.0+ binary (agterm-server's Linux tarball carries one). Runs in its own short ZMX_DIR.
 set -uo pipefail
+# portable to macOS: grep reads its whole input (grep -q would SIGPIPE a writer under pipefail), wc -l output is trimmed
 
 zmx=$(realpath "$1") agmux=$(realpath "$2") results=$3
 here=$(cd "$(dirname "$0")" && pwd)
@@ -41,21 +42,21 @@ body_attach_zmx_session() {
 body_reattach_zmx_replay() { log drive reattach-z1 'd' "$agmux" attach z1 && has reattach-z1 'mark-42'; }
 body_agmux_create() {
 	log drive create-a1 'w:echo made-$((6*7))\r;d' "$agmux" attach a1 bash --norc --noprofile && has create-a1 'made-42' &&
-	log "$agmux" list && "$agmux" list | grep -q '^a1 .* 0 '
+	log "$agmux" list && "$agmux" list | grep '^a1 .* 0 ' >/dev/null
 }
-body_zmx_list_sees_agmux() { log "$zmx" list && "$zmx" list | grep -q 'name=a1'; }
+body_zmx_list_sees_agmux() { log "$zmx" list && "$zmx" list | grep 'name=a1' >/dev/null; }
 body_zmx_attach_into_agmux() {
 	log drive zmx-into-a1 'w:echo via-zmx-$((40+3))\r;d' "$zmx" attach a1 && has zmx-into-a1 'via-zmx-43'
 }
 body_agmux_reattach_replay() { log drive reattach-a1 'd' "$agmux" attach a1 && has reattach-a1 'via-zmx-43'; }
-body_zmx_history_on_agmux() { log "$zmx" history a1 && "$zmx" history a1 2>&1 | grep -q 'via-zmx-43'; }
+body_zmx_history_on_agmux() { log "$zmx" history a1 && "$zmx" history a1 2>&1 | grep 'via-zmx-43' >/dev/null; }
 body_zmx_screen_on_agmux() {
 	log "$zmx" screen a1 || return 1
 	local first; first=$("$zmx" screen a1 | head -1); echo "header line: $first" >> "$cur"
-	echo "$first" | grep -q '30' && "$zmx" screen a1 | grep -q 'via-zmx-43'
+	echo "$first" | grep '30' >/dev/null && "$zmx" screen a1 | grep 'via-zmx-43' >/dev/null
 }
 body_zmx_history_screen_on_agmux() {
-	log "$zmx" history --screen a1 && log "$zmx" history --vt a1 && "$zmx" history --vt a1 | grep -q 'via-zmx-43'
+	log "$zmx" history --screen a1 && log "$zmx" history --vt a1 && "$zmx" history --vt a1 | grep 'via-zmx-43' >/dev/null
 }
 body_da_without_client() {
 	local f="$ZMX_DIR/da-reply"
@@ -65,19 +66,19 @@ body_da_without_client() {
 }
 body_kill_one_of_two() {
 	log drive create-a2 'd' "$agmux" attach a2 sh && log "$agmux" kill z1 && log "$agmux" kill a2 && sleep 0.5 &&
-	log "$agmux" list && ! "$agmux" list | grep -q '^a2 ' && "$agmux" list | grep -q '^a1 ' && log pgrep -f "$agmux daemon"
+	log "$agmux" list && ! "$agmux" list | grep '^a2 ' >/dev/null && "$agmux" list | grep '^a1 ' >/dev/null && log pgrep -f "$agmux daemon"
 }
 body_shell_exit_ends_daemon() {
 	log "$agmux" kill z2; log drive exit-a1 'w:exit 3\r;s:1' "$agmux" attach a1; sleep 0.7
 	log "$agmux" list && log ls -A "$ZMX_DIR/.agmux" && ! pgrep -f "$agmux daemon" >> "$cur" &&
-	! ls "$ZMX_DIR/.agmux" | grep -q 'gen-'
+	! ls "$ZMX_DIR/.agmux" | grep 'gen-' >/dev/null
 }
 body_concurrent_create() {
 	drive race1 's:1;d' "$agmux" attach r1 sh > /dev/null & drive race2 's:1;d' "$agmux" attach r2 sh > /dev/null &
 	drive race3 's:1;d' "$agmux" attach r1 sh > /dev/null & wait
 	log "$agmux" list && log ls "$ZMX_DIR/.agmux" || return 1
-	local daemons=$(pgrep -fc "$agmux daemon"); echo "daemons: $daemons" >> "$cur"
-	[ "$daemons" = 1 ] && [ "$("$agmux" list | awk 'NR>1' | wc -l)" = 2 ] && "$agmux" kill r1 && "$agmux" kill r2
+	local daemons=$(pgrep -f "$agmux daemon" | wc -l | tr -d " "); echo "daemons: $daemons" >> "$cur"
+	[ "$daemons" = 1 ] && [ "$("$agmux" list | awk 'NR>1' | wc -l | tr -d ' ')" = 2 ] && "$agmux" kill r1 && "$agmux" kill r2
 }
 body_missing_session() { ! log "$agmux" kill nope && grep -q 'does not answer' "$cur"; }
 

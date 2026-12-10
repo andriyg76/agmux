@@ -104,21 +104,40 @@ func (s *Session) write(c *client, p []byte) {
 	var id [4]byte
 	_, _ = rand.Read(id[:])
 	kind, hexID := s.shell(), hex.EncodeToString(id[:])
-	lines := writeLines(kind, path, hexID, content)
 	switch {
+	case kind == posixShell && maxTypedLine > 0:
+		for _, line := range pacedWriteLines(path, hexID, content) {
+			s.writeHeld = append(s.writeHeld, heldInput{line, writeDone(hexID)})
+		}
+		s.feedHeld()
 	case kind != powerShell:
-		s.queueInput(lines)
+		s.queueInput(writeLines(kind, path, hexID, content))
 	case s.writeReady != "": // queued whole behind the held write, reader included, and released with it
-		s.writeHeld = append(append(s.writeHeld, writeReader(path, hexID)...), lines...)
+		s.writeHeld = append(s.writeHeld, heldInput{append(writeReader(path, hexID), writeLines(kind, path, hexID, content)...), ""})
 	default:
 		s.queueInput(writeReader(path, hexID))
-		s.writeHeld, s.writeReady, s.writeCarry = lines, writeReady(hexID), nil
+		s.writeHeld, s.writeReady, s.writeCarry = []heldInput{{writeLines(kind, path, hexID, content), ""}}, writeReady(hexID), nil
 	}
 	s.send(c, wire.TagAck, nil)
 }
 
-// releaseWrite hands the pty the lines held for a PowerShell write reader once output shows its ready marker,
-// which may straddle two reads.
+// heldInput is `zmx write` input typed once the marker before it shows; await is the marker it makes the next wait for.
+type heldInput struct {
+	data  []byte
+	await string
+}
+
+// feedHeld types held input while nothing is awaited.
+func (s *Session) feedHeld() {
+	for s.writeReady == "" && len(s.writeHeld) > 0 {
+		e := s.writeHeld[0]
+		s.writeHeld = s.writeHeld[1:]
+		s.queueInput(e.data)
+		s.writeReady, s.writeCarry = e.await, nil
+	}
+}
+
+// releaseWrite types the held input once output shows the awaited marker, which may straddle two reads.
 func (s *Session) releaseWrite(out []byte) {
 	buf := append(s.writeCarry, out...)
 	if !bytes.Contains(buf, []byte(s.writeReady)) {
@@ -128,8 +147,8 @@ func (s *Session) releaseWrite(out []byte) {
 		s.writeCarry = append([]byte(nil), buf...)
 		return
 	}
-	s.queueInput(s.writeHeld)
-	s.writeHeld, s.writeReady, s.writeCarry = nil, "", nil
+	s.writeReady, s.writeCarry = "", nil
+	s.feedHeld()
 }
 
 func (s *Session) labelGet(c *client) {

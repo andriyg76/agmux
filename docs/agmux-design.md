@@ -77,7 +77,6 @@ Not yet:
 - Switch carries no cwd.
 - A Create that reaches a daemon after its last session ended but before it exits is lost to the exit; the
   client then retries against a fresh daemon only when the call itself fails.
-- macOS pty (`ptyhost_other.go`).
 
 ## Stage 4w (Windows)
 

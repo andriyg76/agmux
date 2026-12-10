@@ -1,10 +1,9 @@
-//go:build linux
+//go:build linux || darwin
 
 package ptyhost
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"syscall"
@@ -12,7 +11,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-type linuxPty struct {
+type unixPty struct {
 	master *os.File
 	cmd    *exec.Cmd
 }
@@ -25,17 +24,13 @@ func start(spec Spec) (Pty, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &linuxPty{master: master}
-	if err := p.ioctl(func(fd int) error { return unix.IoctlSetPointerInt(fd, unix.TIOCSPTLCK, 0) }); err != nil {
+	p := &unixPty{master: master}
+	var name string
+	if err := p.ioctl(func(fd int) (err error) { name, err = unlockpt(fd); return }); err != nil {
 		master.Close()
-		return nil, fmt.Errorf("unlockpt: %w", err)
+		return nil, err
 	}
-	var n uint32
-	if err := p.ioctl(func(fd int) (err error) { n, err = unix.IoctlGetUint32(fd, unix.TIOCGPTN); return }); err != nil {
-		master.Close()
-		return nil, fmt.Errorf("ptsname: %w", err)
-	}
-	slave, err := os.OpenFile(fmt.Sprintf("/dev/pts/%d", n), os.O_RDWR|syscall.O_NOCTTY, 0)
+	slave, err := os.OpenFile(name, os.O_RDWR|syscall.O_NOCTTY, 0)
 	if err != nil {
 		master.Close()
 		return nil, err
@@ -67,7 +62,7 @@ func start(spec Spec) (Pty, error) {
 	return p, nil
 }
 
-func (p *linuxPty) Read(b []byte) (int, error) {
+func (p *unixPty) Read(b []byte) (int, error) {
 	n, err := p.master.Read(b)
 	if errors.Is(err, syscall.EIO) { // the slave's last holder is gone
 		err = errEOF
@@ -75,10 +70,10 @@ func (p *linuxPty) Read(b []byte) (int, error) {
 	return n, err
 }
 
-func (p *linuxPty) Write(b []byte) (int, error) { return p.master.Write(b) }
-func (p *linuxPty) PID() int                    { return p.cmd.Process.Pid }
+func (p *unixPty) Write(b []byte) (int, error) { return p.master.Write(b) }
+func (p *unixPty) PID() int                    { return p.cmd.Process.Pid }
 
-func (p *linuxPty) Resize(cols, rows uint16) error {
+func (p *unixPty) Resize(cols, rows uint16) error {
 	if cols == 0 || rows == 0 {
 		return nil
 	}
@@ -87,7 +82,7 @@ func (p *linuxPty) Resize(cols, rows uint16) error {
 	})
 }
 
-func (p *linuxPty) Wait() (ExitStatus, error) {
+func (p *unixPty) Wait() (ExitStatus, error) {
 	err := p.cmd.Wait()
 	st, _ := p.cmd.ProcessState.Sys().(syscall.WaitStatus)
 	if st.Signaled() {
@@ -101,10 +96,10 @@ func (p *linuxPty) Wait() (ExitStatus, error) {
 }
 
 // Signal reaches the program's whole process group; it leads its own session (Setsid).
-func (p *linuxPty) Signal(sig syscall.Signal) error { return syscall.Kill(-p.cmd.Process.Pid, sig) }
+func (p *unixPty) Signal(sig syscall.Signal) error { return syscall.Kill(-p.cmd.Process.Pid, sig) }
 
 // Winch reaches the terminal's foreground job, which under an interactive shell is not the shell's group.
-func (p *linuxPty) Winch() error {
+func (p *unixPty) Winch() error {
 	var fg int
 	err := p.ioctl(func(fd int) (err error) { fg, err = unix.IoctlGetInt(fd, unix.TIOCGPGRP); return })
 	if err != nil || fg <= 0 {
@@ -113,16 +108,16 @@ func (p *linuxPty) Winch() error {
 	return syscall.Kill(-fg, syscall.SIGWINCH)
 }
 
-func (p *linuxPty) Close() error { return p.master.Close() }
+func (p *unixPty) Close() error { return p.master.Close() }
 
-func (p *linuxPty) Kill() error {
+func (p *unixPty) Kill() error {
 	_ = p.Signal(syscall.SIGHUP)
 	return p.Signal(syscall.SIGKILL)
 }
 
 // ioctl runs fn on the master without os.File.Fd, which would switch the file to blocking mode and take the
 // pty's reads off the netpoller: one OS thread per session, parked in read(2).
-func (p *linuxPty) ioctl(fn func(fd int) error) error {
+func (p *unixPty) ioctl(fn func(fd int) error) error {
 	rc, err := p.master.SyscallConn()
 	if err != nil {
 		return err

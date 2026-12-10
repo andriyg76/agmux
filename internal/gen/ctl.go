@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Control requests and replies, one JSON object per line on gen-<pid>.ctl.
+// Control requests and replies, one JSON object per line on the control socket (CtlPath).
 
 type Request struct {
 	Op string `json:"op"` // "info" | "create" | "demote"
@@ -66,7 +66,11 @@ type Gen struct {
 // List asks every generation in zmxDir for its info, oldest pid first. A control socket that does not answer
 // (its generation died without cleaning up) is skipped.
 func List(zmxDir string) []Gen {
-	paths, _ := filepath.Glob(filepath.Join(Dir(zmxDir), "gen-*.ctl"))
+	var paths []string
+	for _, g := range ctlGlobs(zmxDir) {
+		found, _ := filepath.Glob(g)
+		paths = append(paths, found...)
+	}
 	var out []Gen
 	for _, p := range paths {
 		if rep, err := Call(p, Request{Op: "info"}, 2*time.Second); err == nil && rep.Meta != nil {

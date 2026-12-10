@@ -3,6 +3,8 @@
 package gen
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -34,8 +36,39 @@ var ErrHeld = errors.New("active.lock is held")
 // Dir is ZMX_DIR/.agmux, a dot directory that `zmx list` skips.
 func Dir(zmxDir string) string      { return filepath.Join(zmxDir, ".agmux") }
 func LockPath(zmxDir string) string { return filepath.Join(Dir(zmxDir), "active.lock") }
+
+// maxSocketPath is the longest socket path every OS binds: sun_path is 104 bytes on macOS, 108 on Linux, NUL included.
+const maxSocketPath = 103
+
+// CtlPath is the generation's control socket: in Dir, or, when that path is too long to bind (a ZMX_DIR that zmx's
+// own sockets still fit, under macOS's long TMPDIR), in this user's short root, keyed by the ZMX_DIR.
 func CtlPath(zmxDir string, pid int) string {
-	return filepath.Join(Dir(zmxDir), fmt.Sprintf("gen-%d.ctl", pid))
+	if p := filepath.Join(Dir(zmxDir), fmt.Sprintf("gen-%d.ctl", pid)); len(p) <= maxSocketPath {
+		return p
+	}
+	return filepath.Join(shortRoot(), fmt.Sprintf("%s-%d.ctl", dirKey(zmxDir), pid))
+}
+
+// ctlGlobs match every generation's control socket for zmxDir, wherever CtlPath put it.
+func ctlGlobs(zmxDir string) []string {
+	return []string{filepath.Join(Dir(zmxDir), "gen-*.ctl"), filepath.Join(shortRoot(), dirKey(zmxDir)+"-*.ctl")}
+}
+
+// PrepareCtl makes the directory a control socket at path binds in: Dir exists already, the short root is made
+// private to this user.
+func PrepareCtl(path string) error {
+	if filepath.Dir(path) != shortRoot() {
+		return nil
+	}
+	return prepareShortRoot()
+}
+
+func dirKey(zmxDir string) string {
+	if abs, err := filepath.Abs(zmxDir); err == nil {
+		zmxDir = abs
+	}
+	sum := sha256.Sum256([]byte(filepath.Clean(zmxDir)))
+	return hex.EncodeToString(sum[:6])
 }
 func MetaPath(zmxDir string, pid int) string {
 	return filepath.Join(Dir(zmxDir), fmt.Sprintf("gen-%d.json", pid))

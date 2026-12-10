@@ -13,7 +13,7 @@ agmux attach work [CMD...]      # attach, creating it through the agmux daemon i
 agmux kill work
 ```
 
-Linux and Windows (ConPTY, amd64 and arm64); macOS has no pty host yet. See the design's stage sections.
+Linux, macOS, and Windows (ConPTY, amd64 and arm64). See the design's stage sections.
 
 
 ## Black-box parity with zmx

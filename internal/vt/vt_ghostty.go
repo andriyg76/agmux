@@ -2,12 +2,12 @@
 
 package vt
 
-// Headers and the static library come from scripts/fetch-ghostty-vt.sh: deps/ghostty-vt on Linux, the release's
-// windows-gnu zip in deps/ghostty-vt-windows-<arch> on Windows.
+// Headers and the static library come from scripts/fetch-ghostty-vt.sh: deps/ghostty-vt on Linux and macOS, the
+// release's windows-gnu zip in deps/ghostty-vt-windows-<arch> on Windows.
 
 /*
-#cgo linux CFLAGS: -I${SRCDIR}/../../deps/ghostty-vt/include
-#cgo linux LDFLAGS: ${SRCDIR}/../../deps/ghostty-vt/lib/libghostty-vt.a
+#cgo linux darwin CFLAGS: -I${SRCDIR}/../../deps/ghostty-vt/include
+#cgo linux darwin LDFLAGS: ${SRCDIR}/../../deps/ghostty-vt/lib/libghostty-vt.a
 #cgo windows,amd64 CFLAGS: -I${SRCDIR}/../../deps/ghostty-vt-windows-amd64/include -DGHOSTTY_STATIC
 #cgo windows,amd64 LDFLAGS: ${SRCDIR}/../../deps/ghostty-vt-windows-amd64/lib/libghostty-vt.a
 #cgo windows,arm64 CFLAGS: -I${SRCDIR}/../../deps/ghostty-vt-windows-arm64/include -DGHOSTTY_STATIC

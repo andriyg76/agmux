@@ -63,8 +63,9 @@ type Session struct {
 	draining bool
 
 	task task
-	// a PowerShell `zmx write`'s lines, held until its reader prints writeReady
-	writeHeld  []byte
+	// `zmx write` input held back: each entry is typed once output shows writeReady, which it then sets to its own
+	// await (a PowerShell reader's ready marker, or a paced POSIX line's done marker)
+	writeHeld  []heldInput
 	writeReady string
 	writeCarry []byte
 	labels     map[string]string

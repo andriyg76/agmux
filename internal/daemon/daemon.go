@@ -63,6 +63,9 @@ func Run(dir string) error {
 		sessions: map[string]*session.Session{}, wake: make(chan struct{}, 1)}
 	d.exe, _ = os.Executable()
 	ctlPath := gen.CtlPath(dir, d.pid)
+	if err := gen.PrepareCtl(ctlPath); err != nil {
+		return err
+	}
 	_ = os.Remove(ctlPath)
 	ctl, err := net.Listen("unix", ctlPath)
 	if err != nil {

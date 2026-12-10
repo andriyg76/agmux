@@ -126,3 +126,25 @@ func writeReader(path, id string) []byte {
 }
 
 func writeReady(id string) string { return "ZMX_WRITE_READY:" + id }
+
+// pacedWriteLines are a POSIX write's lines for a tty that drops a line typed ahead (maxTypedLine): each fits it whole
+// and ends by printing writeDone(id), and the next is typed only once it shows. The marker is joined at run time, so
+// the echoed command line does not hold it.
+func pacedWriteLines(path, id string, content []byte) [][]byte {
+	const line = "printf '%s' '' | base64 -d >> ''; echo ZMX_WRITE_''DONE:\r"
+	chunk := max(3, (maxTypedLine-len(line)-len(id)-len(path))/4*3)
+	var out [][]byte
+	for off, first := 0, true; off < len(content) || first; first = false {
+		end := min(off+chunk, len(content))
+		redirect := ">>"
+		if first {
+			redirect = ">"
+		}
+		out = append(out, fmt.Appendf(nil, "printf '%%s' '%s' | base64 -d %s '%s'; echo ZMX_WRITE_''DONE:%s\r",
+			base64.StdEncoding.EncodeToString(content[off:end]), redirect, path, id))
+		off = end
+	}
+	return out
+}
+
+func writeDone(id string) string { return "ZMX_WRITE_DONE:" + id }
