@@ -66,13 +66,15 @@ func ensureActive() (string, error) {
 		return "", err
 	}
 	defer logf.Close()
-	cmd := exec.Command(exe, "daemon")
-	cmd.Stdout, cmd.Stderr = logf, logf
-	cmd.SysProcAttr = detachedAttr()
-	if err := cmd.Start(); err != nil {
+	proc, err := startDetached(func() *exec.Cmd {
+		cmd := exec.Command(exe, "daemon")
+		cmd.Stdout, cmd.Stderr = logf, logf
+		return cmd
+	})
+	if err != nil {
 		return "", err
 	}
-	_ = cmd.Process.Release()
+	_ = proc.Release()
 	// the spawned daemon may lose the lock to a concurrent one; either way an active one appears
 	for deadline := time.Now().Add(spawnWait); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		if p := activeCtl(); p != "" {
