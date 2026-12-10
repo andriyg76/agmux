@@ -107,7 +107,10 @@ jobs:
           merge-multiple: true
           path: dist
 
-      - run: npm install -g bats@1.13.0
+      - name: Install bats
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bats" bats@1.13.0
+          echo "$RUNNER_TEMP/bats/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Suite against zmx and agmux
         run: |
