@@ -1,0 +1,10 @@
+# zmx screen reads an agmux session's geometry and text (needs -tags ghosttyvt)
+$ /tmp/claude-0/-home-user/c207f8d0-f1ef-591e-8290-059ee4979613/scratchpad/srv/x/zmx screen a1
+8 100 30 10 4 0
+bash-5.2# echo made-$((6*7))
+made-42
+bash-5.2# echo via-zmx-$((40+3))
+via-zmx-43
+bash-5.2#[exit 0]
+header line: 8 100 30 10 4 0
+== PASS

@@ -1,0 +1,5 @@
+# a missing session is an error
+$ /tmp/claude-0/agmux-vt kill nope
+agmux: session "nope" does not answer: dial unix /tmp/agmux-check.wDO8/nope: connect: no such file or directory
+[exit 1]
+== PASS

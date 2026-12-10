@@ -1,0 +1,6 @@
+# re-attach to an agmux session replays its screen (needs -tags ghosttyvt)
+$ drive reattach-a1 d /tmp/claude-0/agmux attach a1
+0
+[exit 0]
+grep 'via-zmx-43' in reattach-a1.out: missing
+== FAIL

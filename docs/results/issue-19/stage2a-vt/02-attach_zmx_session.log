@@ -1,0 +1,13 @@
+# agmux attach into a zmx session: input, resize to 40x132, Ctrl-\ detach
+$ drive attach-z1 w:echo mark-$((40+2))\r;z:40x132;w:stty size\r;d /tmp/claude-0/agmux-vt attach z1
+0
+[exit 0]
+grep 'mark-42' in attach-z1.out: found
+grep '40 132' in attach-z1.out: found
+$ /tmp/claude-0/-home-user/c207f8d0-f1ef-591e-8290-059ee4979613/scratchpad/srv/x/zmx history z1
+bash-5.2# echo mark-$((40+2))
+mark-42
+bash-5.2# stty size
+40 132
+bash-5.2#[exit 0]
+== PASS

@@ -36,10 +36,18 @@ when its last session ends, or 10 s after start without one.
 Verified against zmx 1.0.1: `zmx list` and `zmx attach` work on agmux sessions, input, resize and detach both
 ways; concurrent creates start one daemon and one session per name.
 
+## Stage 2a (libghostty-vt)
+
+`scripts/fetch-ghostty-vt.sh` builds libghostty-vt 1.0.1 offline from its release tarballs (Linux has no prebuilt;
+Zig 0.17.1 from PyPI's `ziglang`) into `deps/ghostty-vt`, and `go build -tags ghosttyvt` links it statically.
+Each session feeds pty output to its terminal; the terminal's replies (DA, DSR, DECRQM) go back to the pty whether
+or not a client is attached. Init replays scrollback and screen as VT with every formatter extra but the palette,
+so the attaching terminal keeps its colors. Screen, History (plain, VT, HTML) and Capture answer as zmx does;
+Capture cuts the full history to the screen plus N rows by line count, so a wrapped line counts as several.
+
 Not yet:
 
-- libghostty-vt: no screen copy, so a reattach starts blank, DA queries go unanswered while nobody is attached,
-  and Screen, Type, History and Capture answer `Unsupported`.
+- Type.
 - Managed leadership (0001, 0008), `ZMX_EXIT_FILE` (0005), output drain on exit (0007), Switch.
 - A Create that reaches a daemon after its last session ended but before it exits is lost to the exit; the
   client then retries against a fresh daemon only when the call itself fails.

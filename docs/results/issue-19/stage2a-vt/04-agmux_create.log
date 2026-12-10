@@ -1,0 +1,12 @@
+# agmux attach creates a session through the agmux daemon
+$ drive create-a1 w:echo made-$((6*7))\r;d /tmp/claude-0/agmux-vt attach a1 bash --norc --noprofile
+0
+[exit 0]
+grep 'made-42' in create-a1.out: found
+$ /tmp/claude-0/agmux-vt list
+NAME  PID   CLIENTS  CMD                      CWD
+a1    4052  0        bash --norc --noprofile  /home/user/zmx-win
+z1    3980  0        bash --norc --noprofile  file://vm/home/user/zmx-win
+z2    3983  0        sh                       file://vm/home/user/zmx-win
+[exit 0]
+== PASS

@@ -4,6 +4,7 @@
 package session
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"log"
@@ -38,9 +39,10 @@ type Session struct {
 	stopping chan struct{} // closed when shutdown starts; producers stop posting
 	done     chan struct{}
 
-	clients map[*client]struct{}
-	leader  *client
-	size    wire.Resize
+	clients  map[*client]struct{}
+	leader   *client
+	size     wire.Resize
+	revision uint64 // advances on every pty read and resize, carried in each ScreenHeader
 }
 
 type client struct {
@@ -188,6 +190,7 @@ func (s *Session) loop() {
 	for ev := range s.events {
 		switch ev.kind {
 		case evPty:
+			s.revision++
 			if replies := s.vt.Feed(ev.data); len(replies) > 0 {
 				_, _ = s.pty.Write(replies)
 			}
@@ -247,6 +250,18 @@ func (s *Session) handle(c *client, f wire.Frame) bool {
 		}
 	case wire.TagInfo:
 		s.send(c, wire.TagInfo, s.info().Bytes())
+	case wire.TagHistory:
+		format := uint8(0)
+		if len(f.Payload) > 0 {
+			format = f.Payload[0]
+		}
+		s.send(c, wire.TagHistory, s.vt.History(format))
+	case wire.TagCapture:
+		if req, err := wire.ParseCapture(f.Payload); err == nil {
+			s.send(c, wire.TagCapture, s.capture(req))
+		}
+	case wire.TagScreen:
+		s.screen(c, f.Payload)
 	case wire.TagKill:
 		_ = s.pty.Kill()
 		return true
@@ -256,7 +271,39 @@ func (s *Session) handle(c *client, f wire.Frame) bool {
 	return false
 }
 
+// capture is the screen plus req.Rows scrollback rows above it, cut from the full history by line count.
+func (s *Session) capture(req wire.Capture) []byte {
+	full := s.vt.History(req.Format)
+	if full == nil || req.Format == 2 { // HTML cannot be cut by lines
+		return full
+	}
+	_, rows := s.vt.Size()
+	keep := rows + int(req.Rows)
+	lines := bytes.Split(full, []byte("\n"))
+	if len(lines) > keep {
+		lines = lines[len(lines)-keep:]
+	}
+	return bytes.Join(lines, []byte("\n"))
+}
+
+func (s *Session) screen(c *client, p []byte) {
+	mode := wire.ScreenActive
+	if len(p) == 1 {
+		mode = wire.ScreenMode(p[0])
+	}
+	if mode != wire.ScreenActive && mode != wire.ScreenAll {
+		s.send(c, wire.TagScreen, nil)
+		return
+	}
+	cols, rows := s.vt.Size()
+	cur := s.vt.Cursor()
+	h := wire.ScreenHeader{Revision: s.revision, Cols: uint16(cols), Rows: uint16(rows),
+		CursorX: uint16(cur.X), CursorY: uint16(cur.Y), Alternate: s.vt.Alternate()}
+	s.send(c, wire.TagScreen, append(h.Bytes(), s.vt.ScreenText(mode == wire.ScreenAll)...))
+}
+
 func (s *Session) resize(r wire.Resize) {
+	s.revision++
 	s.size = r
 	_ = s.pty.Resize(r.Cols, r.Rows)
 	s.vt.Resize(int(r.Cols), int(r.Rows))
@@ -279,6 +326,7 @@ func (s *Session) shutdown() {
 	s.ln.Close()
 	_, _ = s.pty.Wait()
 	_ = s.pty.Close()
+	s.vt.Close()
 	for c := range s.clients {
 		s.drop(c)
 	}

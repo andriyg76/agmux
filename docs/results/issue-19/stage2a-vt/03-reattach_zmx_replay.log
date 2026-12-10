@@ -1,0 +1,6 @@
+# re-attach to a zmx session replays its screen
+$ drive reattach-z1 d /tmp/claude-0/agmux-vt attach z1
+0
+[exit 0]
+grep 'mark-42' in reattach-z1.out: found
+== PASS

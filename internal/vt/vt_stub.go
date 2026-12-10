@@ -16,3 +16,6 @@ func (t *Terminal) ScreenText(all bool) string     { return "" }
 func (t *Terminal) Cursor() Cursor                 { return Cursor{} }
 func (t *Terminal) Alternate() bool                { return false }
 func (t *Terminal) Close()                         {}
+
+func (t *Terminal) Size() (cols, rows int)      { return t.cols, t.rows }
+func (t *Terminal) History(format uint8) []byte { return nil }

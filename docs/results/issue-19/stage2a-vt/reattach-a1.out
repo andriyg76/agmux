@@ -1,0 +1,5 @@
+[0m[2J[H[?2004h[3g[9GH[17GH[25GH[33GH[41GH[49GH[57GH[65GH[73GH[81GH[89GH[97GH[Hbash-5.2# echo made-$((6*7))
+made-42
+bash-5.2# echo via-zmx-$((40+3))
+via-zmx-43
+bash-5.2# [5;11H[0mc]110\]111\]112\

@@ -1,0 +1,13 @@
+# the last session's shell exits: session ends, daemon exits and cleans .agmux
+$ /tmp/claude-0/agmux-vt kill z2
+[exit 0]
+$ drive exit-a1 w:exit 3\r;s:1 /tmp/claude-0/agmux-vt attach a1
+0
+[exit 0]
+$ /tmp/claude-0/agmux-vt list
+NAME  PID  CLIENTS  CMD  CWD
+[exit 0]
+$ ls -A /tmp/agmux-check.wDO8/.agmux
+active.lock
+[exit 0]
+== PASS

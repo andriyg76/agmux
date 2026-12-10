@@ -49,6 +49,20 @@ body_zmx_attach_into_agmux() {
 }
 body_agmux_reattach_replay() { log drive reattach-a1 'd' "$agmux" attach a1 && has reattach-a1 'via-zmx-43'; }
 body_zmx_history_on_agmux() { log "$zmx" history a1 && "$zmx" history a1 2>&1 | grep -q 'via-zmx-43'; }
+body_zmx_screen_on_agmux() {
+	log "$zmx" screen a1 || return 1
+	local first; first=$("$zmx" screen a1 | head -1); echo "header line: $first" >> "$cur"
+	echo "$first" | grep -q '30' && "$zmx" screen a1 | grep -q 'via-zmx-43'
+}
+body_zmx_history_screen_on_agmux() {
+	log "$zmx" history --screen a1 && log "$zmx" history --vt a1 && "$zmx" history --vt a1 | grep -q 'via-zmx-43'
+}
+body_da_without_client() {
+	local f="$ZMX_DIR/da-reply"
+	log drive create-d1 'd' "$agmux" attach d1 bash --norc --noprofile -c \
+		"sleep 1.5; stty raw -echo; printf '\\033[c'; IFS= read -r -d c -t 3 r; printf '%q' \"\$r\" > $f; sleep 30" || return 1
+	sleep 3; log cat "$f" && grep -q '62;22' "$f"; local rc=$?; "$agmux" kill d1 >/dev/null 2>&1; return $rc
+}
 body_kill_one_of_two() {
 	log drive create-a2 'd' "$agmux" attach a2 sh && log "$agmux" kill z1 && log "$agmux" kill a2 && sleep 0.5 &&
 	log "$agmux" list && ! "$agmux" list | grep -q '^a2 ' && "$agmux" list | grep -q '^a1 ' && log pgrep -f "$agmux daemon"
@@ -75,6 +89,9 @@ check zmx_list_sees_agmux "zmx list shows the agmux session"
 check zmx_attach_into_agmux "zmx attach into an agmux session: input and detach"
 check agmux_reattach_replay "re-attach to an agmux session replays its screen (needs -tags ghosttyvt)"
 check zmx_history_on_agmux "zmx history reads an agmux session (needs -tags ghosttyvt)"
+check zmx_screen_on_agmux "zmx screen reads an agmux session's geometry and text (needs -tags ghosttyvt)"
+check zmx_history_screen_on_agmux "zmx history --screen and --vt read an agmux session (needs -tags ghosttyvt)"
+check da_without_client "a DA query with no client attached is answered by the daemon (needs -tags ghosttyvt)"
 check kill_one_of_two "agmux kill ends one session; the daemon keeps the other"
 check shell_exit_ends_daemon "the last session's shell exits: session ends, daemon exits and cleans .agmux"
 check concurrent_create "three concurrent creates (two of one name) start one daemon and two sessions"

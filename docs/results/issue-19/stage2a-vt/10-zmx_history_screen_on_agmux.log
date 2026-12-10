@@ -1,0 +1,14 @@
+# zmx history --screen and --vt read an agmux session (needs -tags ghosttyvt)
+$ /tmp/claude-0/-home-user/c207f8d0-f1ef-591e-8290-059ee4979613/scratchpad/srv/x/zmx history --screen a1
+bash-5.2# echo made-$((6*7))
+made-42
+bash-5.2# echo via-zmx-$((40+3))
+via-zmx-43
+bash-5.2#[exit 0]
+$ /tmp/claude-0/-home-user/c207f8d0-f1ef-591e-8290-059ee4979613/scratchpad/srv/x/zmx history --vt a1
+bash-5.2# echo made-$((6*7))
+made-42
+bash-5.2# echo via-zmx-$((40+3))
+via-zmx-43
+bash-5.2# [exit 0]
+== PASS
