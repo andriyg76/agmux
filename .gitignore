@@ -2,3 +2,4 @@
 /agmux.exe
 /deps/
 /build/
+__pycache__/
