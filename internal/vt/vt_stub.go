@@ -1,0 +1,15 @@
+//go:build !ghosttyvt
+
+package vt
+
+// Terminal without libghostty-vt keeps no screen: Replay is empty and Feed answers nothing.
+type Terminal struct{ cols, rows int }
+
+func New(cols, rows int) *Terminal                 { return &Terminal{cols, rows} }
+func (t *Terminal) Feed(p []byte) (replies []byte) { return nil }
+func (t *Terminal) Resize(cols, rows int)          { t.cols, t.rows = cols, rows }
+func (t *Terminal) Replay() []byte                 { return nil }
+func (t *Terminal) ScreenText(all bool) string     { return "" }
+func (t *Terminal) Cursor() Cursor                 { return Cursor{} }
+func (t *Terminal) Alternate() bool                { return false }
+func (t *Terminal) Close()                         {}
