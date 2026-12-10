@@ -33,7 +33,15 @@ attach|a|run|r)
     case $sub in
     run|r) "$AGMUX" new "$name" >/dev/null 2>&1 ;;
     *) "$AGMUX" new "$name" "${cmd[@]}" >/dev/null 2>&1 ;;
-    esac && echo "session \"${ZMX_SESSION_PREFIX-}$name\" created" # what zmx prints when it creates
+    esac
+    rc=$?
+    # 1 is "exists"; any other failure stops here, or the real zmx would create the session on a zmx daemon
+    if (( rc == 0 )); then
+      echo "session \"${ZMX_SESSION_PREFIX-}$name\" created" # what zmx prints when it creates
+    elif (( rc != 1 )); then
+      echo "zmx-shim: agmux new $name failed (exit $rc)" >&2
+      exit "$rc"
+    fi
   fi
   ;;
 esac

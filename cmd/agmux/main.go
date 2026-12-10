@@ -65,7 +65,12 @@ func main() {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "agmux:", err)
-		os.Exit(1)
+		// zmx exits 1 for a session that exists; anything else gets a code of its own, so cmd/zmxshim can tell
+		// "exists, attach to it" from a create that failed
+		if errors.Is(err, client.ErrSessionExists) {
+			os.Exit(1)
+		}
+		os.Exit(3)
 	}
 }
 

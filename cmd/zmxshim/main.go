@@ -1,23 +1,42 @@
 // zmxshim stands in for the zmx binary and makes agmux own every session, as scripts/zmx-shim.sh does for the bats
 // suite. A command that would create a session (attach, run) has agmux create it first, then the real zmx client
-// runs unchanged against the agmux daemon.
+// runs unchanged against the agmux daemon. A create agmux fails for any reason but "exists" stops the shim, or the
+// real zmx would create the session on a zmx daemon and the suite would pass without agmux.
 //
-// The suites clear ZMX_* from the environment, so the two binaries are found next to the shim: agmux[.exe] and
-// zmx-real[.exe]. AGMUX_SHIM_AGMUX and AGMUX_SHIM_ZMX override them.
+// The suites clear ZMX_* from the environment, so the binaries are found by their place: agmux[.exe] next to the
+// shim and the real client at real/zmx[.exe], named zmx so the process tree reads as zmx's. AGMUX_SHIM_AGMUX and
+// AGMUX_SHIM_ZMX override them. Each decision is appended to zmxshim.log next to the shim.
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
+	"time"
 )
 
+const exitExists = 1 // agmux new's code for a session that exists; other failures exit 3
+
+var logf io.Writer = io.Discard
+
 func main() {
-	agmux, zmx := sibling("AGMUX_SHIM_AGMUX", "agmux"), sibling("AGMUX_SHIM_ZMX", "zmx-real")
+	self, err := os.Executable()
+	if err != nil {
+		fail(err)
+	}
+	dir := filepath.Dir(self)
+	if f, err := os.OpenFile(filepath.Join(dir, "zmxshim.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
+		logf = f
+	}
+	agmux, zmx := locate("AGMUX_SHIM_AGMUX", dir, "agmux"), locate("AGMUX_SHIM_ZMX", dir, filepath.Join("real", "zmx"))
 	args := os.Args[1:]
+	logLine("argv %q ZMX_DIR=%q", args, os.Getenv("ZMX_DIR"))
 	if len(args) > 0 {
 		switch args[0] {
 		case "attach", "a", "run", "r":
@@ -46,43 +65,49 @@ func create(agmux string, args []string) {
 		name, cmd = args[i], args[i+1:]
 		break
 	}
-	if name == "" {
-		return
-	}
-	// a detached create is creation only, so agmux answers it whole, exists included
-	if detached {
-		os.Exit(run(agmux, append([]string{"new", name}, cmd...), true))
-	}
-	if os.Getenv("ZMX_SESSION") != "" {
+	if name == "" || (!detached && os.Getenv("ZMX_SESSION") != "") {
 		return
 	}
 	newArgs := []string{"new", name}
 	if !isRun {
 		newArgs = append(newArgs, cmd...)
 	}
-	if run(agmux, newArgs, false) == 0 {
+	var stderr bytes.Buffer
+	code := run(agmux, newArgs, detached, &stderr)
+	logLine("agmux %q: exit %d %s", newArgs, code, strings.TrimSpace(stderr.String()))
+	switch {
+	case detached: // a detached create is creation only, so agmux answers it whole, exists included
+		os.Exit(code)
+	case code == 0:
 		fmt.Printf("session %q created\n", os.Getenv("ZMX_SESSION_PREFIX")+name) // what zmx prints when it creates
+	case code != exitExists:
+		fmt.Fprintf(os.Stderr, "zmxshim: agmux %s failed (exit %d)\n", strings.Join(newArgs, " "), code)
+		os.Exit(code)
 	}
 }
 
-func sibling(env, name string) string {
+func locate(env, dir, name string) string {
 	if p := os.Getenv(env); p != "" {
 		return p
-	}
-	self, err := os.Executable()
-	if err != nil {
-		fail(err)
 	}
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	return filepath.Join(filepath.Dir(self), name)
+	return filepath.Join(dir, name)
 }
 
-func run(path string, args []string, stdio bool) int {
+// run starts path with the shim's stdio when stdio is set, else with none; stderr also gets a copy of its stderr.
+func run(path string, args []string, stdio bool, stderr *bytes.Buffer) int {
 	c := exec.Command(path, args...)
 	if stdio {
 		c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
+	}
+	if stderr != nil {
+		if c.Stderr != nil {
+			c.Stderr = io.MultiWriter(c.Stderr, stderr)
+		} else {
+			c.Stderr = stderr
+		}
 	}
 	err := c.Run()
 	var exit *exec.ExitError
@@ -97,7 +122,12 @@ func run(path string, args []string, stdio bool) int {
 	}
 }
 
+func logLine(format string, a ...any) {
+	fmt.Fprintf(logf, "%s %d "+format+"\n", append([]any{time.Now().Format("15:04:05.000"), os.Getpid()}, a...)...)
+}
+
 func fail(err error) {
+	logLine("fail: %v", err)
 	fmt.Fprintln(os.Stderr, "zmxshim:", err)
 	os.Exit(2)
 }

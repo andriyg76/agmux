@@ -86,11 +86,23 @@ jobs:
           $zmx = (Resolve-Path zmx/zig-out/bin/zmx.exe).Path
           if ('${{ matrix.side }}' -eq 'zmx') { $exe = $zmx } else {
             $dir = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'agmux-shim')
+            New-Item -ItemType Directory -Force (Join-Path $dir 'real') | Out-Null
             Copy-Item "dist/windows-$arch/zmxshim.exe" (Join-Path $dir 'zmx.exe')
             Copy-Item "dist/windows-$arch/agmux.exe" (Join-Path $dir 'agmux.exe')
-            Copy-Item $zmx (Join-Path $dir 'zmx-real.exe')
+            Copy-Item $zmx (Join-Path $dir 'real\zmx.exe')
             $exe = Join-Path $dir 'zmx.exe'
             & (Join-Path $dir 'agmux.exe') version
+            # the session must be agmux's: a create the shim let through would leave a zmx daemon in its place
+            $env:ZMX_DIR = Join-Path $env:RUNNER_TEMP 'agmux-smoke'
+            & $exe attach --detached smoke cmd.exe /c 'echo smoke-ok & ping -n 30 127.0.0.1 >nul'
+            "attach --detached exited $LASTEXITCODE"
+            & (Join-Path $dir 'agmux.exe') list
+            & $exe list
+            Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'zmx.exe', 'agmux.exe', 'cmd.exe', 'conhost.exe' } |
+              Format-Table ProcessId, ParentProcessId, Name, CommandLine -AutoSize -Wrap | Out-String -Width 300
+            & $exe kill smoke
+            Get-Content (Join-Path $env:ZMX_DIR 'logs\agmux.log') -ErrorAction SilentlyContinue
+            Remove-Item Env:ZMX_DIR
           }
           & $exe version
           "exe=$exe" >> $env:GITHUB_OUTPUT
@@ -124,6 +136,7 @@ jobs:
           path: |
             test-results.xml
             ${{ runner.temp }}/zmx-test-artifacts
+            ${{ runner.temp }}/agmux-shim/zmxshim.log
           if-no-files-found: ignore
 
   # scripts/bench-windows.ps1: N sessions on zmx-win daemons vs on one agmux daemon, ConPTY hosts counted
