@@ -12,6 +12,7 @@ type Request struct {
 	Dir  string   `json:"dir,omitempty"`
 	Cols uint16   `json:"cols,omitempty"`
 	Rows uint16   `json:"rows,omitempty"`
+	Hold uint32   `json:"hold,omitempty"` // seconds the program waits for a first attach; 0 for none
 
 	// demote
 	SuccessorPID     int    `json:"successorPid,omitempty"`

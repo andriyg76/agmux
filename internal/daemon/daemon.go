@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -146,10 +147,11 @@ func (d *Daemon) create(req gen.Request) gen.Reply {
 	}
 	d.mu.Unlock()
 
-	env := append(append([]string(nil), req.Env...), "ZMX_SESSION="+req.Name)
-	s, err := session.Start(session.Config{Dir: d.dir, Name: req.Name, Spec: ptyhost.Spec{
-		Argv: req.Argv, Env: env, Dir: req.Dir, Cols: req.Cols, Rows: req.Rows,
-	}})
+	env, exitFile := childEnv(req.Env, req.Name)
+	s, err := session.Start(session.Config{Dir: d.dir, Name: req.Name, ExitFile: exitFile,
+		Hold: time.Duration(req.Hold) * time.Second, Spec: ptyhost.Spec{
+			Argv: req.Argv, Env: env, Dir: req.Dir, Cols: req.Cols, Rows: req.Rows,
+		}})
 	if errors.Is(err, listen.ErrExists) {
 		return gen.Reply{Exists: true, Error: err.Error()}
 	}
@@ -175,4 +177,29 @@ func (d *Daemon) create(req gen.Request) gen.Reply {
 		}
 	}()
 	return gen.Reply{OK: true}
+}
+
+// childEnv is the creator's environment as zmx's daemonize leaves it for the program: the record path and
+// hold are the daemon's, and the managed opt-in must not leak into a nested attach. It returns the record
+// path, ZMX_EXIT_FILE, separately.
+func childEnv(in []string, name string) (env []string, exitFile string) {
+	term := ""
+	for _, kv := range in {
+		k, v, _ := strings.Cut(kv, "=")
+		switch k {
+		case "ZMX_EXIT_FILE":
+			exitFile = v
+			continue
+		case "ZMX_HOLD_UNTIL_ATTACH", "ZMX_MANAGED", "ZMX_MANAGED_CLAIM", "ZMX_SESSION", "TERM":
+			if k == "TERM" {
+				term = v
+			}
+			continue
+		}
+		env = append(env, kv)
+	}
+	if term == "" || term == "dumb" {
+		term = "xterm-256color"
+	}
+	return append(env, "TERM="+term, "ZMX_SESSION="+name), exitFile
 }

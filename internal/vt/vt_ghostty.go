@@ -9,6 +9,7 @@ package vt
 #cgo LDFLAGS: ${SRCDIR}/../../deps/ghostty-vt/lib/libghostty-vt.a
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <ghostty/vt.h>
 
 extern void goWritePty(GhosttyTerminal, void*, uint8_t*, size_t);
@@ -40,10 +41,35 @@ static GhosttyResult agmux_format(GhosttyFormatter f, GhosttyFormatterFormat emi
 	if (r == GHOSTTY_SUCCESS) r = ghostty_formatter_format_alloc(f, NULL, out, len);
 	return r;
 }
+
+// agmux_key encodes one key event: text when key is UNIDENTIFIED, otherwise that key. Returns bytes written,
+// or -1 on an error; *need holds the size wanted when buf was too small.
+static long agmux_key(GhosttyTerminal t, GhosttyKey key, GhosttyKeyAction action, const uint8_t* text,
+                      size_t n, uint8_t* buf, size_t cap, size_t* need) {
+	GhosttyKeyEncoder enc;
+	GhosttyKeyEvent ev;
+	if (ghostty_key_encoder_new(NULL, &enc) != GHOSTTY_SUCCESS) return -1;
+	if (ghostty_key_event_new(NULL, &ev) != GHOSTTY_SUCCESS) { ghostty_key_encoder_free(enc); return -1; }
+	long ret = -1;
+	size_t written = 0;
+	GhosttyString s = {.ptr = text, .len = n};
+	if (ghostty_key_encoder_set_from_terminal(enc, t) == GHOSTTY_SUCCESS &&
+	    ghostty_key_event_set_key(ev, key) == GHOSTTY_SUCCESS &&
+	    ghostty_key_event_set_action(ev, action) == GHOSTTY_SUCCESS &&
+	    (n == 0 || ghostty_key_event_set_utf8(ev, s) == GHOSTTY_SUCCESS)) {
+		GhosttyResult r = ghostty_key_encoder_encode(enc, ev, buf, cap, &written);
+		if (r == GHOSTTY_SUCCESS) ret = (long)written;
+		else if (r == GHOSTTY_OUT_OF_SPACE) { *need = written; ret = -2; }
+	}
+	ghostty_key_event_free(ev);
+	ghostty_key_encoder_free(enc);
+	return ret;
+}
 */
 import "C"
 
 import (
+	"bytes"
 	"fmt"
 	"runtime/cgo"
 	"unsafe"
@@ -157,4 +183,53 @@ func (t *Terminal) Close() {
 	C.ghostty_formatter_free(t.f)
 	C.ghostty_terminal_free(t.t)
 	t.handle.Delete()
+}
+
+// EncodeTyped turns typed text into the keys this terminal's keyboard mode expects, CR as a Return press and
+// release, as zmx's terminal.encodeTyped.
+func (t *Terminal) EncodeTyped(typed []byte) ([]byte, error) {
+	var out []byte
+	key := func(k C.GhosttyKey, a C.GhosttyKeyAction, text []byte) error {
+		var p *C.uint8_t
+		if len(text) > 0 {
+			p = (*C.uint8_t)(C.CBytes(text))
+			defer C.free(unsafe.Pointer(p))
+		}
+		buf := make([]byte, 64+4*len(text))
+		for {
+			var need C.size_t
+			n := C.agmux_key(t.t, k, a, p, C.size_t(len(text)), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &need)
+			switch {
+			case n >= 0:
+				out = append(out, buf[:n]...)
+				return nil
+			case n == -2 && int(need) > len(buf):
+				buf = make([]byte, need)
+			default:
+				return fmt.Errorf("key encode failed")
+			}
+		}
+	}
+	for len(typed) > 0 {
+		run := bytes.IndexByte(typed, '\r')
+		if run < 0 {
+			run = len(typed)
+		}
+		if run > 0 {
+			if err := key(C.GHOSTTY_KEY_UNIDENTIFIED, C.GHOSTTY_KEY_ACTION_PRESS, typed[:run]); err != nil {
+				return nil, err
+			}
+		}
+		if run == len(typed) {
+			break
+		}
+		if err := key(C.GHOSTTY_KEY_ENTER, C.GHOSTTY_KEY_ACTION_PRESS, nil); err != nil {
+			return nil, err
+		}
+		if err := key(C.GHOSTTY_KEY_ENTER, C.GHOSTTY_KEY_ACTION_RELEASE, nil); err != nil {
+			return nil, err
+		}
+		typed = typed[run+1:]
+	}
+	return out, nil
 }

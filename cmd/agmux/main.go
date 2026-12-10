@@ -9,6 +9,7 @@ import (
 
 	"github.com/andriyg76/zmx-win/internal/client"
 	"github.com/andriyg76/zmx-win/internal/daemon"
+	"github.com/andriyg76/zmx-win/internal/ptyhost"
 	"github.com/andriyg76/zmx-win/internal/vt"
 )
 
@@ -16,6 +17,7 @@ const usage = `usage: agmux <command>
   list | ls                 sessions in the zmx socket directory
   attach NAME [CMD...]      attach, creating the session with CMD (default $SHELL) if none answers;
                             Ctrl-\ detaches
+  new NAME [CMD...]         create a detached session (no-op if it answers)
   kill NAME                 end a session
   version                   agmux version and screen backend
   daemon                    run a generation in the foreground (normally spawned by attach)
@@ -36,6 +38,12 @@ func main() {
 			os.Exit(2)
 		}
 		err = client.Attach(os.Args[2], os.Args[3:])
+	case "new":
+		if len(os.Args) < 3 {
+			fmt.Fprint(os.Stderr, usage)
+			os.Exit(2)
+		}
+		err = client.New(os.Args[2], os.Args[3:])
 	case "kill", "k":
 		if len(os.Args) != 3 {
 			fmt.Fprint(os.Stderr, usage)
@@ -44,6 +52,8 @@ func main() {
 		err = client.Kill(os.Args[2])
 	case "version":
 		fmt.Printf("agmux %s, vt %s\n", daemon.Version, vt.Backend)
+	case ptyhost.GateCommand:
+		ptyhost.RunGate(os.Args[2:])
 	case "daemon":
 		err = daemon.Run(client.Dir())
 		if errors.Is(err, daemon.ErrAlreadyActive) {

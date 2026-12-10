@@ -1,6 +1,6 @@
 // Package session is one session inside an agmux daemon: pty + vt + clients + leader, owned by a single loop
-// goroutine. Leadership follows upstream zmx for now (Init with no leader leads; a follower's input takes the
-// lead and is asked for its size); agterm's managed leadership (0001, 0008) comes later.
+// goroutine. Leadership follows agterm's patched zmx: managed clients (0001) lead by claim or by filling a
+// vacancy and take back a dropped lead (0008); unmanaged ones lead by typing, as upstream.
 package session
 
 import (
@@ -9,7 +9,9 @@ import (
 	"io"
 	"log"
 	"net"
+	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/andriyg76/zmx-win/internal/listen"
@@ -19,13 +21,19 @@ import (
 )
 
 const (
-	clientQueue  = 1024
-	drainTimeout = 2 * time.Second
+	clientQueue = 1024
+	// writeTimeout bounds one write to a client; exitDrain bounds delivering what clients have not read
+	// after the program exited (0007).
+	writeTimeout = 2 * time.Second
+	exitDrain    = 2 * time.Second
+	ptyWriteMax  = 256 << 10 // zmx's PTY_WRITE_BUF_MAX: a Type that does not fit is rejected
 )
 
 type Config struct {
 	Dir, Name string
 	Spec      ptyhost.Spec
+	ExitFile  string        // ZMX_EXIT_FILE: "exited" is recorded here when the program exits by itself (0005)
+	Hold      time.Duration // hold the program until the first attach, at most this long (0013)
 }
 
 type Session struct {
@@ -39,16 +47,32 @@ type Session struct {
 	stopping chan struct{} // closed when shutdown starts; producers stop posting
 	done     chan struct{}
 
-	clients  map[*client]struct{}
-	leader   *client
-	size     wire.Resize
-	revision uint64 // advances on every pty read and resize, carried in each ScreenHeader
+	clients    map[*client]struct{}
+	leader     *client
+	leaderGen  uint32
+	leaderIdle bool // the leader only filled a vacancy and has not been used: a reconnect may take it back
+	size       wire.Resize
+	revision   uint64 // advances on every pty read and resize, carried in each ScreenHeader
+	hadOutput  bool
+
+	gate      *os.File // write end of the hold, nil once released or with no hold
+	holdTimer *time.Timer
+
+	exited   bool // the program ended by itself, not by Kill
+	draining bool
 }
 
 type client struct {
-	conn     net.Conn
-	out      chan []byte
-	terminal bool // sent Init: a `zmx attach`, not a one-shot request
+	conn        net.Conn
+	out         chan []byte
+	pending     atomic.Int64 // frames queued and not yet written
+	writerDone  chan struct{}
+	terminal    bool // sent Init: a `zmx attach`, not a one-shot request
+	managed     bool
+	claimOnInit bool
+	token       string
+	reclaimFrom string
+	told        int // the role last sent, -1 for none
 }
 
 type event struct {
@@ -64,6 +88,8 @@ const (
 	evJoin
 	evFrame
 	evGone
+	evHoldExpired
+	evTick
 )
 
 // Start publishes the session socket first, so a losing creator never starts a program, then the program.
@@ -72,8 +98,23 @@ func Start(cfg Config) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	var gateR, gateW *os.File
+	if cfg.Hold > 0 {
+		if gateR, gateW, err = os.Pipe(); err != nil {
+			ln.Close()
+			_ = listen.Remove(cfg.Dir, cfg.Name)
+			return nil, err
+		}
+		cfg.Spec.Gate = gateR
+	}
 	p, err := ptyhost.Start(cfg.Spec)
+	if gateR != nil {
+		gateR.Close()
+	}
 	if err != nil {
+		if gateW != nil {
+			gateW.Close()
+		}
 		ln.Close()
 		_ = listen.Remove(cfg.Dir, cfg.Name)
 		return nil, err
@@ -86,6 +127,10 @@ func Start(cfg Config) (*Session, error) {
 		done:     make(chan struct{}),
 		clients:  map[*client]struct{}{},
 		size:     wire.Resize{Rows: cfg.Spec.Rows, Cols: cfg.Spec.Cols},
+		gate:     gateW,
+	}
+	if gateW != nil {
+		s.holdTimer = time.AfterFunc(cfg.Hold, func() { s.post(event{kind: evHoldExpired}) })
 	}
 	go s.readPty()
 	go s.accept()
@@ -127,7 +172,7 @@ func (s *Session) accept() {
 		if err != nil {
 			return
 		}
-		c := &client{conn: conn, out: make(chan []byte, clientQueue)}
+		c := &client{conn: conn, out: make(chan []byte, clientQueue), writerDone: make(chan struct{}), told: -1}
 		go c.write()
 		if !s.post(event{kind: evJoin, client: c}) {
 			close(c.out)
@@ -156,19 +201,27 @@ func (s *Session) readClient(c *client) {
 
 // write drains the queue; a closed queue ends the connection once what was queued is out.
 func (c *client) write() {
+	defer close(c.writerDone)
 	for b := range c.out {
-		_ = c.conn.SetWriteDeadline(time.Now().Add(drainTimeout))
-		if _, err := c.conn.Write(b); err != nil {
+		_ = c.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
+		_, err := c.conn.Write(b)
+		c.pending.Add(-1)
+		if err != nil {
 			break
 		}
 	}
 	c.conn.Close()
+	for range c.out { // a failed connection still lets the queue close
+		c.pending.Add(-1)
+	}
 }
 
 func (s *Session) send(c *client, tag wire.Tag, p []byte) {
+	c.pending.Add(1)
 	select {
 	case c.out <- wire.AppendFrame(nil, tag, p):
 	default: // a client this far behind is dropped rather than stalling the session
+		c.pending.Add(-1)
 		log.Printf("%s: dropping a client that stopped reading", s.cfg.Name)
 		s.drop(c)
 	}
@@ -182,16 +235,42 @@ func (s *Session) drop(c *client) {
 	close(c.out)
 	if s.leader == c {
 		s.leader = nil
+		s.leaderGen++
 	}
+	s.notifyRoles()
+}
+
+func (s *Session) hasTerminal() bool {
+	for c := range s.clients {
+		if c.terminal {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Session) unsent() bool {
+	for c := range s.clients {
+		if c.pending.Load() > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Session) loop() {
 	defer close(s.done)
+	var drainUntil time.Time
+	tick := time.NewTicker(time.Hour)
+	defer tick.Stop()
 	for ev := range s.events {
 		switch ev.kind {
 		case evPty:
 			s.revision++
-			if replies := s.vt.Feed(ev.data); len(replies) > 0 {
+			s.hadOutput = true
+			replies := s.vt.Feed(ev.data)
+			// an attached terminal answers the program's queries itself; two answers would reach it (0006)
+			if len(replies) > 0 && !s.hasTerminal() {
 				_, _ = s.pty.Write(replies)
 			}
 			for c := range s.clients {
@@ -208,7 +287,30 @@ func (s *Session) loop() {
 				s.shutdown()
 				return
 			}
+		case evHoldExpired:
+			s.releaseHold()
 		case evPtyEOF:
+			s.exited = true
+			s.draining = true
+			drainUntil = time.Now().Add(exitDrain)
+			tick.Reset(20 * time.Millisecond)
+			go func() {
+				for {
+					select {
+					case <-tick.C:
+						if !s.post(event{kind: evTick}) {
+							return
+						}
+					case <-s.stopping:
+						return
+					}
+				}
+			}()
+		}
+		if s.draining && (!s.unsent() || !time.Now().Before(drainUntil)) {
+			if s.unsent() {
+				log.Printf("%s: exit drain deadline passed with output unsent", s.cfg.Name)
+			}
 			s.shutdown()
 			return
 		}
@@ -220,25 +322,40 @@ func (s *Session) handle(c *client, f wire.Frame) bool {
 	if _, ok := s.clients[c]; !ok {
 		return false
 	}
+	if s.draining { // the program is gone: no new attach, input or command
+		switch f.Tag {
+		case wire.TagDetach, wire.TagDetachAll, wire.TagKill, wire.TagInfo:
+		default:
+			return false
+		}
+	}
 	switch f.Tag {
 	case wire.TagInit:
-		c.terminal = true
-		if r, ok, _ := wire.ParseResize(f.Payload); ok && s.leader == nil {
-			s.leader = c
-			s.resize(r)
-		}
-		if replay := s.vt.Replay(); len(replay) > 0 {
-			s.send(c, wire.TagOutput, replay)
-		}
+		s.init(c, f.Payload)
 	case wire.TagInput:
-		if c.terminal && s.leader != c {
-			s.leader = c
-			s.send(c, wire.TagResize, nil) // state your size
-		}
-		_, _ = s.pty.Write(f.Payload)
+		s.input(c, f.Payload)
 	case wire.TagResize:
+		if len(f.Payload) != 8 {
+			break
+		}
+		if s.leader == nil && !c.managed { // a managed client's window changing size is not a claim
+			s.setLeader(c)
+		}
 		if r, ok, _ := wire.ParseResize(f.Payload); ok && s.leader == c {
 			s.resize(r)
+		}
+	case wire.TagManage:
+		if len(f.Payload) == 1 {
+			c.managed = true
+			c.claimOnInit = f.Payload[0]&wire.ManageClaim != 0
+		}
+	case wire.TagIdentity:
+		s.identity(c, f.Payload)
+	case wire.TagType:
+		s.typeKeys(c, f.Payload)
+	case wire.TagSwitch:
+		if s.leader != nil && !s.leader.managed {
+			s.send(s.leader, wire.TagSwitch, f.Payload)
 		}
 	case wire.TagDetach:
 		s.drop(c)
@@ -263,12 +380,142 @@ func (s *Session) handle(c *client, f wire.Frame) bool {
 	case wire.TagScreen:
 		s.screen(c, f.Payload)
 	case wire.TagKill:
+		s.cancelHold()
 		_ = s.pty.Kill()
 		return true
+	case wire.TagAck, wire.TagTaskComplete, wire.TagLabelData, wire.TagEnvData, wire.TagRole, wire.TagUnsupported:
 	default:
 		s.send(c, wire.TagUnsupported, nil)
 	}
 	return false
+}
+
+func (s *Session) init(c *client, p []byte) {
+	r, ok, _ := wire.ParseResize(p)
+	if !ok || len(p) != 8 {
+		return
+	}
+	c.terminal = true
+	vacant := s.leader == nil
+	if vacant || c.claimOnInit || s.yieldsTo(c) {
+		s.setLeader(c)
+		s.leaderIdle = vacant && !c.claimOnInit && c.reclaimFrom == ""
+	}
+	s.notifyRoles()
+	if s.leader == c {
+		s.resize(r)
+	}
+	if s.hadOutput {
+		s.send(c, wire.TagOutput, s.vt.Replay())
+	}
+	if s.leader == c {
+		if s.hadOutput {
+			_ = s.pty.Winch()
+		}
+		s.releaseHold()
+	}
+}
+
+func (s *Session) input(c *client, p []byte) {
+	switch {
+	case s.leader == c:
+		if s.leaderIdle && isLeaderUse(p) {
+			s.leaderIdle = false
+		}
+	case c.managed: // a managed client leads only by claiming: what it sends while following is not typing
+		return
+	case isUserInput(p):
+		s.setLeader(c)
+	default:
+		return
+	}
+	_, _ = s.pty.Write(p)
+}
+
+func (s *Session) identity(c *client, p []byte) {
+	if !c.managed {
+		return
+	}
+	token, from, hasFrom := strings.Cut(string(p), "\n")
+	if !isNonce(token) || hasFrom && !isNonce(from) {
+		return
+	}
+	c.token, c.reclaimFrom = token, from
+}
+
+func isNonce(s string) bool {
+	if len(s) == 0 || len(s) > 64 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+// yieldsTo: c takes back a lead it lost with its link, held by its own earlier attach or only filled since.
+func (s *Session) yieldsTo(c *client) bool {
+	if c.reclaimFrom == "" || s.leader == nil {
+		return false
+	}
+	return s.leaderIdle || s.leader.token != "" && s.leader.token == c.reclaimFrom
+}
+
+func (s *Session) setLeader(c *client) {
+	s.leader = c
+	s.leaderIdle = false
+	s.leaderGen++
+	s.send(c, wire.TagResize, nil) // state your size
+	s.notifyRoles()
+}
+
+func (s *Session) notifyRoles() {
+	for c := range s.clients {
+		if !c.managed || !c.terminal {
+			continue
+		}
+		role := wire.RoleUnowned
+		if s.leader == c {
+			role = wire.RoleLeader
+		} else if s.leader != nil {
+			role = wire.RoleFollower
+		}
+		if c.told == int(role) {
+			continue
+		}
+		c.told = int(role)
+		s.send(c, wire.TagRole, wire.RoleChange(s.leaderGen, role))
+	}
+}
+
+func (s *Session) typeKeys(c *client, p []byte) {
+	keys, err := s.vt.EncodeTyped(p)
+	result := wire.TypeRejected
+	if err == nil && len(keys) > 0 && len(keys) <= ptyWriteMax {
+		_, _ = s.pty.Write(keys)
+		result = wire.TypeAccepted
+	}
+	s.send(c, wire.TagType, []byte{byte(result)})
+}
+
+func (s *Session) releaseHold() {
+	if s.gate == nil {
+		return
+	}
+	_, _ = s.gate.Write([]byte("1"))
+	s.cancelHold()
+}
+
+// cancelHold closes the gate unwritten, so a held program exits instead of running.
+func (s *Session) cancelHold() {
+	if s.gate == nil {
+		return
+	}
+	s.holdTimer.Stop()
+	s.gate.Close()
+	s.gate = nil
 }
 
 // capture is the screen plus req.Rows scrollback rows above it, cut from the full history by line count.
@@ -319,16 +566,45 @@ func (s *Session) info() wire.Info {
 	}
 }
 
-// shutdown drains what was queued to each client (bounded by drainTimeout per write), then removes the
-// socket. The program is reaped first so its exit is final before the name disappears.
+// shutdown reaps the program and what it left in its process group, records an exit the program made by
+// itself, then removes the socket: a reader never sees the session gone before its record. Queued client
+// output is flushed, bounded by exitDrain in all; clients are not told a role on the way out.
 func (s *Session) shutdown() {
 	close(s.stopping)
-	s.ln.Close()
+	s.cancelHold()
 	_, _ = s.pty.Wait()
+	_ = s.pty.Kill() // a hangup-ignoring background worker the program left behind ends with the session
 	_ = s.pty.Close()
 	s.vt.Close()
-	for c := range s.clients {
-		s.drop(c)
+	if s.exited && s.cfg.ExitFile != "" {
+		writeExitRecord(s.cfg.ExitFile)
 	}
+	s.ln.Close() // only now: a refused probe lets `zmx list` remove the socket
+	writers := make([]*client, 0, len(s.clients))
+	for c := range s.clients {
+		writers = append(writers, c)
+		close(c.out)
+	}
+	s.clients, s.leader = map[*client]struct{}{}, nil
 	_ = listen.Remove(s.cfg.Dir, s.cfg.Name)
+	deadline := time.After(exitDrain)
+	for _, c := range writers {
+		select {
+		case <-c.writerDone:
+		case <-deadline:
+			c.conn.Close()
+		}
+	}
+}
+
+// writeExitRecord publishes "exited" through a renamed sibling, so a reader never sees a partial record.
+func writeExitRecord(path string) {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte("exited\n"), 0o600); err != nil {
+		log.Printf("cannot open exit record %s: %v", tmp, err)
+		return
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		log.Printf("cannot publish exit record %s: %v", path, err)
+	}
 }

@@ -19,3 +19,8 @@ func (t *Terminal) Close()                         {}
 
 func (t *Terminal) Size() (cols, rows int)      { return t.cols, t.rows }
 func (t *Terminal) History(format uint8) []byte { return nil }
+
+// EncodeTyped passes text through, CR as typed: without a terminal there is no keyboard mode to honour.
+func (t *Terminal) EncodeTyped(typed []byte) ([]byte, error) {
+	return append([]byte(nil), typed...), nil
+}

@@ -6,6 +6,7 @@ package ptyhost
 import (
 	"errors"
 	"io"
+	"os"
 )
 
 var ErrNotImplemented = errors.New("ptyhost: not implemented on this platform yet")
@@ -18,6 +19,9 @@ type Spec struct {
 	Env        []string
 	Dir        string
 	Cols, Rows uint16
+	// Gate, when set, holds the program back until a byte arrives on it (zmx's hold until attach, 0013);
+	// closing it unwritten ends the program before it runs.
+	Gate *os.File
 }
 
 type ExitStatus struct {
@@ -34,6 +38,8 @@ type Pty interface {
 	Wait() (ExitStatus, error)
 	// Kill ends the program: unix SIGHUP then SIGKILL to its process group; windows TerminateProcess.
 	Kill() error
+	// Winch tells the program its window changed even when the size did not (a same-size re-attach).
+	Winch() error
 	// Close ends the pty; on Windows ClosePseudoConsole, which ends the program's console.
 	Close() error
 }

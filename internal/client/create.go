@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/andriyg76/zmx-win/internal/gen"
@@ -83,6 +84,10 @@ func ensureActive() (string, error) {
 
 // create asks the active generation for a session; false with nil error means it exists already.
 func create(name string, argv []string, size wire.Resize) (bool, error) {
+	return createHeld(name, argv, size, 0)
+}
+
+func createHeld(name string, argv []string, size wire.Resize, hold uint32) (bool, error) {
 	if err := os.MkdirAll(Dir(), 0o700); err != nil {
 		return false, err
 	}
@@ -101,7 +106,7 @@ func create(name string, argv []string, size wire.Resize) (bool, error) {
 			return false, err
 		}
 		rep, err := ctlCall(ctl, gen.Request{Op: "create", Name: name, Argv: argv, Env: env, Dir: cwd,
-			Cols: size.Cols, Rows: size.Rows})
+			Cols: size.Cols, Rows: size.Rows, Hold: hold})
 		switch {
 		case err != nil:
 			continue // the daemon exited between info and create
@@ -130,4 +135,31 @@ func Kill(name string) error {
 	}
 	defer c.Close()
 	return wire.WriteFrame(c, wire.TagKill, nil)
+}
+
+// ErrSessionExists is New's answer for a name a live session already holds.
+var ErrSessionExists = errors.New("session already exists")
+
+// New creates a detached session, as zmx attach --detached does.
+func New(name string, argv []string) error {
+	name, err := SessionName(name)
+	if err != nil {
+		return err
+	}
+	if _, err := Probe(SocketPath(name)); err == nil {
+		return fmt.Errorf("%w: %s", ErrSessionExists, name)
+	}
+	var hold uint32
+	if v, ok := os.LookupEnv("ZMX_HOLD_UNTIL_ATTACH"); ok {
+		n, perr := strconv.ParseUint(v, 10, 32)
+		if perr != nil || n == 0 {
+			return fmt.Errorf("invalid ZMX_HOLD_UNTIL_ATTACH %q: want whole seconds above zero", v)
+		}
+		hold = uint32(n)
+	}
+	created, err := createHeld(name, argv, wire.Resize{Rows: 24, Cols: 80}, hold)
+	if err == nil && !created {
+		err = fmt.Errorf("%w: %s", ErrSessionExists, name)
+	}
+	return err
 }

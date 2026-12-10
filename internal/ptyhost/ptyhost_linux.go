@@ -48,6 +48,15 @@ func start(spec Spec) (Pty, error) {
 	}
 
 	cmd := exec.Command(spec.Argv[0], spec.Argv[1:]...)
+	if spec.Gate != nil {
+		self, err := os.Executable()
+		if err != nil {
+			master.Close()
+			return nil, err
+		}
+		cmd = exec.Command(self, append([]string{GateCommand}, spec.Argv...)...)
+		cmd.ExtraFiles = []*os.File{spec.Gate}
+	}
 	cmd.Env, cmd.Dir = spec.Env, spec.Dir
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
@@ -92,6 +101,8 @@ func (p *linuxPty) Wait() (ExitStatus, error) {
 
 // Signal reaches the program's whole process group; it leads its own session (Setsid).
 func (p *linuxPty) Signal(sig syscall.Signal) error { return syscall.Kill(-p.cmd.Process.Pid, sig) }
+
+func (p *linuxPty) Winch() error { return p.Signal(syscall.SIGWINCH) }
 
 func (p *linuxPty) Close() error { return p.master.Close() }
 
