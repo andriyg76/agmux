@@ -3,7 +3,6 @@ package session
 import (
 	"bytes"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
@@ -19,12 +18,9 @@ import (
 )
 
 // The one-shot commands of zmx 1.0 (run, send, print, write, labels, env) and the cwd its list reports.
-// Each mirrors loop.zig's handler of the same name; the shell syntax is POSIX only until Windows lands.
+// Each mirrors loop.zig's handler of the same name, in the session shell's syntax (shellkind.go).
 
-const (
-	taskMarker = "ZMX_TASK_COMPLETED:"
-	writeChunk = 48000 // divisible by 3, so chunks encode with no padding but the last; ~64 KiB a line
-)
+const taskMarker = "ZMX_TASK_COMPLETED:"
 
 type task struct {
 	active  bool
@@ -41,13 +37,7 @@ func (s *Session) run(c *client, p []byte) {
 	if len(p) == 0 {
 		return
 	}
-	cmd := bytes.TrimSuffix(p, []byte("\r"))
-	marker := taskMarker + s.task.id + ":"
-	line := "; echo " + marker + "$?\r"
-	if bytes.Contains(cmd, []byte("<<")) { // a heredoc's delimiter must stand alone on its line
-		line = "\r\necho " + marker + "$?\r"
-	}
-	s.queueInput(append(append([]byte(nil), cmd...), line...))
+	s.queueInput(taskLine(s.shell(), taskMarker+s.task.id+":", bytes.TrimSuffix(p, []byte("\r"))))
 	s.send(c, wire.TagAck, nil)
 }
 
@@ -111,19 +101,35 @@ func (s *Session) write(c *client, p []byte) {
 		return
 	}
 	path, content := string(p[4:4+n]), p[4+n:]
-	var lines []byte
-	for off, first := 0, true; off < len(content) || first; first = false {
-		end := min(off+writeChunk, len(content))
-		redirect := "' | base64 -d >> '"
-		if first {
-			redirect = "' | base64 -d > '"
-		}
-		lines = fmt.Appendf(lines, "printf '%%s' '%s%s%s'\r", base64.StdEncoding.EncodeToString(content[off:end]),
-			redirect, path)
-		off = end
+	var id [4]byte
+	_, _ = rand.Read(id[:])
+	kind, hexID := s.shell(), hex.EncodeToString(id[:])
+	lines := writeLines(kind, path, hexID, content)
+	switch {
+	case kind != powerShell:
+		s.queueInput(lines)
+	case s.writeReady != "": // queued whole behind the held write, reader included, and released with it
+		s.writeHeld = append(append(s.writeHeld, writeReader(path, hexID)...), lines...)
+	default:
+		s.queueInput(writeReader(path, hexID))
+		s.writeHeld, s.writeReady, s.writeCarry = lines, writeReady(hexID), nil
 	}
-	s.queueInput(lines)
 	s.send(c, wire.TagAck, nil)
+}
+
+// releaseWrite hands the pty the lines held for a PowerShell write reader once output shows its ready marker,
+// which may straddle two reads.
+func (s *Session) releaseWrite(out []byte) {
+	buf := append(s.writeCarry, out...)
+	if !bytes.Contains(buf, []byte(s.writeReady)) {
+		if keep := len(s.writeReady) - 1; len(buf) > keep {
+			buf = buf[len(buf)-keep:]
+		}
+		s.writeCarry = append([]byte(nil), buf...)
+		return
+	}
+	s.queueInput(s.writeHeld)
+	s.writeHeld, s.writeReady, s.writeCarry = nil, "", nil
 }
 
 func (s *Session) labelGet(c *client) {

@@ -62,11 +62,15 @@ type Session struct {
 	exited   bool // the program ended by itself, not by Kill
 	draining bool
 
-	task   task
-	labels map[string]string
-	in     *ptyInput
-	cwd    string // OSC 7 URI form, as `zmx list` shows it
-	log    *log.Logger
+	task task
+	// a PowerShell `zmx write`'s lines, held until its reader prints writeReady
+	writeHeld  []byte
+	writeReady string
+	writeCarry []byte
+	labels     map[string]string
+	in         *ptyInput
+	cwd        string // OSC 7 URI form, as `zmx list` shows it
+	log        *log.Logger
 }
 
 type client struct {
@@ -293,6 +297,9 @@ func (s *Session) loop() {
 			}
 			s.trackCwd()
 			s.scanTask(ev.data)
+			if s.writeReady != "" {
+				s.releaseWrite(ev.data)
+			}
 			for c := range s.clients { // one-shot clients too: `zmx run` and `tail` read the output
 				s.send(c, wire.TagOutput, ev.data)
 			}

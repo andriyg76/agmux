@@ -39,6 +39,7 @@ jobs:
             GOOS=windows GOARCH=$arch CGO_ENABLED=1 CC="zig cc -target $zarch-windows-gnu" \
               go build -tags ghosttyvt -o $out/agmux.exe ./cmd/agmux
             GOOS=windows GOARCH=$arch go build -o $out/zmxshim.exe ./cmd/zmxshim
+            GOOS=windows GOARCH=$arch go build -o $out/benchgen.exe ./cmd/benchgen
           done
           ls -la dist/*
 
@@ -123,4 +124,49 @@ jobs:
           path: |
             test-results.xml
             ${{ runner.temp }}/zmx-test-artifacts
+          if-no-files-found: ignore
+
+  # scripts/bench-windows.ps1: N sessions on zmx-win daemons vs on one agmux daemon, ConPTY hosts counted
+  bench:
+    needs: build
+    name: bench (${{ matrix.os }}, N=${{ matrix.n }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        n: [50, 100]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          ref: windows
+          path: zmx
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Build zmx
+        working-directory: zmx
+        run: zig build -Doptimize=ReleaseSafe
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: agmux-windows
+          path: dist
+
+      - name: Bench
+        shell: pwsh
+        run: >
+          scripts/bench-windows.ps1 -Zmx zmx/zig-out/bin/zmx.exe -Agmux dist/windows-amd64/agmux.exe
+          -Gen dist/windows-amd64/benchgen.exe -N ${{ matrix.n }} -Out bench
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-${{ matrix.os }}-${{ matrix.n }}
+          path: bench
           if-no-files-found: ignore
