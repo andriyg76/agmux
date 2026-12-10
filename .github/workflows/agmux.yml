@@ -230,6 +230,7 @@ jobs:
           path: |
             results/*.xml
             results/summary.md
+            results/gens
             results/artifacts-*
             results/shim/zmxshim.log
           if-no-files-found: ignore
