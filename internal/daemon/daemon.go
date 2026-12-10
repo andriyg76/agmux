@@ -90,11 +90,32 @@ func Run(dir string) error {
 		d.mu.Lock()
 		n, role := len(d.sessions), d.role
 		d.mu.Unlock()
-		if n == 0 && (role == gen.Retired || idle == nil) {
+		if n == 0 && (role == gen.Retired || idle == nil) && d.drainIdle(role) {
 			log.Printf("generation %d exits: %s, no sessions", d.pid, role)
 			return nil
 		}
 	}
+}
+
+// drainIdle says whether a generation with no sessions may exit. An active one first turns new Creates away to a
+// successor, then lets in-flight ones finish: a session one of them started keeps it active, since its socket is
+// already published.
+func (d *Daemon) drainIdle(role gen.Role) bool {
+	if role != gen.Active {
+		return true
+	}
+	d.mu.Lock()
+	d.role = gen.Draining
+	d.mu.Unlock()
+	d.creating.Lock()
+	d.creating.Unlock()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.sessions) > 0 {
+		d.role = gen.Active
+		return false
+	}
+	return true
 }
 
 // becomeActive takes active.lock, demoting an older active generation that holds it. A generation of this
@@ -251,7 +272,7 @@ func (d *Daemon) create(req gen.Request) gen.Reply {
 	env, exitFile := childEnv(req.Env, req.Name)
 	s, err := session.Start(session.Config{Dir: d.dir, Name: req.Name, ExitFile: exitFile,
 		Hold: time.Duration(req.Hold) * time.Second, Spec: ptyhost.Spec{
-			Argv: req.Argv, Env: env, Dir: req.Dir, Cols: req.Cols, Rows: req.Rows,
+			Argv: req.Argv, Login: req.Login, Env: env, Dir: req.Dir, Cols: req.Cols, Rows: req.Rows,
 		}})
 	if errors.Is(err, listen.ErrExists) {
 		return gen.Reply{Exists: true, Error: err.Error()}
