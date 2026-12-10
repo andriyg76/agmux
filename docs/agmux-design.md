@@ -26,6 +26,25 @@ A client only, against running zmx daemons: `agmux list` enumerates the sessions
 NAME` attaches to any of them (Init, Input/Output, Resize, Ctrl-\ detach). No agmux daemon yet; a missing
 session is an error, not a create.
 
+## Stage 2 (Linux)
+
+An agmux daemon in the active role only, no demote yet. `agmux attach NAME [CMD...]` creates the session through
+the active generation when no daemon answers for it, spawning `agmux daemon` (own session, log in
+`ZMX_DIR/logs/agmux.log`) when none runs; `agmux kill NAME` ends any session, zmx's included. A daemon exits
+when its last session ends, or 10 s after start without one.
+
+Verified against zmx 1.0.1: `zmx list` and `zmx attach` work on agmux sessions, input, resize and detach both
+ways; concurrent creates start one daemon and one session per name.
+
+Not yet:
+
+- libghostty-vt: no screen copy, so a reattach starts blank, DA queries go unanswered while nobody is attached,
+  and Screen, Type, History and Capture answer `Unsupported`.
+- Managed leadership (0001, 0008), `ZMX_EXIT_FILE` (0005), output drain on exit (0007), Switch.
+- A Create that reaches a daemon after its last session ended but before it exits is lost to the exit; the
+  client then retries against a fresh daemon only when the call itself fails.
+- macOS pty (`ptyhost_other.go`) and ConPTY.
+
 ## Roles
 
 - `active`: exactly one, the newest. Only it creates sessions.

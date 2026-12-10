@@ -10,6 +10,9 @@ import (
 
 var ErrNotImplemented = errors.New("ptyhost: not implemented on this platform yet")
 
+// errEOF is what Read returns once the program and everything holding its pty are gone.
+var errEOF = io.EOF
+
 type Spec struct {
 	Argv       []string
 	Env        []string
@@ -29,6 +32,8 @@ type Pty interface {
 	// Wait blocks until the program exits. unix: Wait4 (the daemon is its parent);
 	// windows: WaitForSingleObject + GetExitCodeProcess.
 	Wait() (ExitStatus, error)
+	// Kill ends the program: unix SIGHUP then SIGKILL to its process group; windows TerminateProcess.
+	Kill() error
 	// Close ends the pty; on Windows ClosePseudoConsole, which ends the program's console.
 	Close() error
 }

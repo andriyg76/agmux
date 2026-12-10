@@ -17,9 +17,10 @@ const (
 	restoreSeq = "\x1bc\x1b]110\x1b\\\x1b]111\x1b\\\x1b]112\x1b\\"
 )
 
-// Attach connects the controlling terminal to session name until Ctrl-\, stdin EOF or the daemon closes.
-// Stage 1 is an unmanaged client (no Manage/Identity): leadership follows upstream rules.
-func Attach(name string) error {
+// Attach connects the controlling terminal to session name until Ctrl-\, stdin EOF or the daemon closes,
+// creating the session through the active agmux generation when no daemon answers for it.
+// An unmanaged client (no Manage/Identity): leadership follows upstream rules.
+func Attach(name string, argv []string) error {
 	if os.Getenv("ZMX_SESSION") != "" {
 		return errors.New("inside a zmx session (ZMX_SESSION is set); switching is not implemented")
 	}
@@ -28,19 +29,23 @@ func Attach(name string) error {
 		return err
 	}
 	path := SocketPath(sesh)
-	if _, err := Probe(path); err != nil {
-		return fmt.Errorf("session %q does not answer: %w", sesh, err)
-	}
-	conn, err := net.Dial("unix", path)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-
 	t, err := openTerm()
 	if err != nil {
 		return err
 	}
+	if _, err := Probe(path); err != nil {
+		if _, err := create(sesh, argv, t.size()); err != nil {
+			t.restore()
+			return err
+		}
+	}
+	conn, err := net.Dial("unix", path)
+	if err != nil {
+		t.restore()
+		return fmt.Errorf("session %q does not answer: %w", sesh, err)
+	}
+	defer conn.Close()
+
 	defer func() {
 		t.restore()
 		os.Stdout.WriteString(restoreSeq)

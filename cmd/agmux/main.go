@@ -1,17 +1,22 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/andriyg76/zmx-win/internal/client"
+	"github.com/andriyg76/zmx-win/internal/daemon"
 )
 
 const usage = `usage: agmux <command>
-  list | ls       sessions in the zmx socket directory
-  attach NAME     attach to a running session (Ctrl-\ detaches)
+  list | ls                 sessions in the zmx socket directory
+  attach NAME [CMD...]      attach, creating the session with CMD (default $SHELL) if none answers;
+                            Ctrl-\ detaches
+  kill NAME                 end a session
+  daemon                    run a generation in the foreground (normally spawned by attach)
 `
 
 func main() {
@@ -24,11 +29,22 @@ func main() {
 	case "list", "ls":
 		err = list()
 	case "attach", "a":
+		if len(os.Args) < 3 {
+			fmt.Fprint(os.Stderr, usage)
+			os.Exit(2)
+		}
+		err = client.Attach(os.Args[2], os.Args[3:])
+	case "kill", "k":
 		if len(os.Args) != 3 {
 			fmt.Fprint(os.Stderr, usage)
 			os.Exit(2)
 		}
-		err = client.Attach(os.Args[2])
+		err = client.Kill(os.Args[2])
+	case "daemon":
+		err = daemon.Run(client.Dir())
+		if errors.Is(err, daemon.ErrAlreadyActive) {
+			err = nil
+		}
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
