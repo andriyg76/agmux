@@ -1,13 +1,38 @@
 #!/usr/bin/env bash
 # Stages libghostty-vt into deps/ghostty-vt/{include,lib} for `go build -tags ghosttyvt`.
 # Linux has no prebuilt release, so it is built offline from the release's source and deps tarballs with Zig
-# from PyPI's ziglang package. macOS: the release's xcframework; Windows: its windows-gnu zip (not scripted here).
+# from PyPI's ziglang package. macOS: the release's xcframework (not scripted here).
+#   fetch-ghostty-vt.sh --windows amd64|arm64
+# stages the release's windows-gnu zip into deps/ghostty-vt-windows-<arch>, for a cross build with `zig cc`.
 set -euo pipefail
 
 version=1.0.1
 zig_version=0.17.1
 base="https://release.files.ghostty.org/libghostty-vt/$version"
 root="$(cd "$(dirname "$0")/.." && pwd)"
+
+if [[ ${1-} == --windows ]]; then
+	case ${2-} in amd64) zarch=x86_64 ;; arm64) zarch=aarch64 ;; *) echo "usage: $0 --windows amd64|arm64" >&2; exit 2 ;; esac
+	target="$root/deps/ghostty-vt-windows-$2"
+	[[ -f "$target/.version" && "$(cat "$target/.version")" == "$version" ]] && exit 0
+	zip="ghostty-vt-$version-$zarch-windows-gnu.zip"
+	work="$root/build/ghostty-vt-$version-windows-$2"
+	rm -rf "$work" "$target"
+	mkdir -p "$work" "$target/lib"
+	cd "$work"
+	curl -fsSLO "$base/SHA256SUMS"
+	curl -fsSLO "$base/$zip"
+	grep -E " $zip\$" SHA256SUMS | sha256sum -c -
+	unzip -q "$zip"
+	cp -R "${zip%.zip}/include" "$target/include"
+	cp "${zip%.zip}/LICENSE" "$target/LICENSE"
+	# cgo refuses a .lib in LDFLAGS; the static library is an ar archive, so it links under the usual name
+	cp "${zip%.zip}/lib/ghostty-vt-static.lib" "$target/lib/libghostty-vt.a"
+	echo "$version" > "$target/.version"
+	rm -rf "$work"
+	echo "libghostty-vt $version staged in $target"
+	exit 0
+fi
 target="$root/deps/ghostty-vt"
 stamp="$target/.version"
 want="$version $(uname -s) $(uname -m)"

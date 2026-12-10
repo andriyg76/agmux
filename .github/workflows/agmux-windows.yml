@@ -1,0 +1,126 @@
+name: agmux-windows
+
+# zmx-win's Windows integration suite (test/windows on the windows branch), run once against zmx-win's own zmx.exe and
+# once against agmux daemons behind zmxshim, which hands every session create to agmux and runs zmx.exe for the rest.
+on:
+  push:
+    branches: [agmux]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Fetch libghostty-vt
+        run: |
+          scripts/fetch-ghostty-vt.sh --windows amd64
+          scripts/fetch-ghostty-vt.sh --windows arm64
+
+      # cgo cross build: libghostty-vt's windows-gnu archive links with zig's mingw toolchain
+      - name: Build
+        run: |
+          for arch in amd64 arm64; do
+            zarch=x86_64; [ $arch = arm64 ] && zarch=aarch64
+            out=dist/windows-$arch
+            GOOS=windows GOARCH=$arch CGO_ENABLED=1 CC="zig cc -target $zarch-windows-gnu" \
+              go build -tags ghosttyvt -o $out/agmux.exe ./cmd/agmux
+            GOOS=windows GOARCH=$arch go build -o $out/zmxshim.exe ./cmd/zmxshim
+          done
+          ls -la dist/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agmux-windows
+          path: dist
+
+  test:
+    needs: build
+    name: test (${{ matrix.side }}, ${{ matrix.os }}, ${{ matrix.shell }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025, windows-11-arm]
+        shell: [powershell.exe, cmd.exe]
+        side: [zmx, agmux]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: windows
+          path: zmx
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Build zmx
+        working-directory: zmx
+        run: zig build
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: agmux-windows
+          path: dist
+
+      - name: Stage binary under test
+        id: stage
+        shell: pwsh
+        run: |
+          $arch = if ($env:RUNNER_ARCH -eq 'ARM64') { 'arm64' } else { 'amd64' }
+          $zmx = (Resolve-Path zmx/zig-out/bin/zmx.exe).Path
+          if ('${{ matrix.side }}' -eq 'zmx') { $exe = $zmx } else {
+            $dir = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'agmux-shim')
+            Copy-Item "dist/windows-$arch/zmxshim.exe" (Join-Path $dir 'zmx.exe')
+            Copy-Item "dist/windows-$arch/agmux.exe" (Join-Path $dir 'agmux.exe')
+            Copy-Item $zmx (Join-Path $dir 'zmx-real.exe')
+            $exe = Join-Path $dir 'zmx.exe'
+            & (Join-Path $dir 'agmux.exe') version
+          }
+          & $exe version
+          "exe=$exe" >> $env:GITHUB_OUTPUT
+
+      - name: Install Pester
+        shell: pwsh
+        run: Install-Module Pester -MinimumVersion 5.5 -Scope CurrentUser -Force -SkipPublisherCheck
+
+      - name: Start sshd
+        shell: pwsh
+        run: zmx/test/windows/setup-sshd.ps1
+
+      - name: Integration tests
+        shell: pwsh
+        env:
+          ZMX_TEST_ARTIFACTS: ${{ runner.temp }}/zmx-test-artifacts
+          ZMX_TEST_SSH_DEFAULT_SHELL: '1'
+        run: zmx/test/windows/run.ps1 -Shell ${{ matrix.shell }} -Zmx '${{ steps.stage.outputs.exe }}' -ResultPath test-results.xml
+
+      - name: Collect logs
+        if: always()
+        shell: pwsh
+        run: |
+          $logs = Join-Path $env:LOCALAPPDATA 'zmx\logs'
+          if (Test-Path $logs) { Copy-Item -Recurse $logs (Join-Path $env:RUNNER_TEMP 'zmx-test-artifacts\zmx-logs') }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-${{ matrix.side }}-${{ matrix.os }}-${{ matrix.shell }}
+          path: |
+            test-results.xml
+            ${{ runner.temp }}/zmx-test-artifacts
+          if-no-files-found: ignore

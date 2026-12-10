@@ -2,16 +2,25 @@
 
 package vt
 
-// Headers and libghostty-vt.a come from scripts/fetch-ghostty-vt.sh (deps/ghostty-vt).
+// Headers and the static library come from scripts/fetch-ghostty-vt.sh: deps/ghostty-vt on Linux, the release's
+// windows-gnu zip in deps/ghostty-vt-windows-<arch> on Windows.
 
 /*
-#cgo CFLAGS: -I${SRCDIR}/../../deps/ghostty-vt/include
-#cgo LDFLAGS: ${SRCDIR}/../../deps/ghostty-vt/lib/libghostty-vt.a
+#cgo linux CFLAGS: -I${SRCDIR}/../../deps/ghostty-vt/include
+#cgo linux LDFLAGS: ${SRCDIR}/../../deps/ghostty-vt/lib/libghostty-vt.a
+#cgo windows,amd64 CFLAGS: -I${SRCDIR}/../../deps/ghostty-vt-windows-amd64/include -DGHOSTTY_STATIC
+#cgo windows,amd64 LDFLAGS: ${SRCDIR}/../../deps/ghostty-vt-windows-amd64/lib/libghostty-vt.a
+#cgo windows,arm64 CFLAGS: -I${SRCDIR}/../../deps/ghostty-vt-windows-arm64/include -DGHOSTTY_STATIC
+#cgo windows,arm64 LDFLAGS: ${SRCDIR}/../../deps/ghostty-vt-windows-arm64/lib/libghostty-vt.a
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <ghostty/vt.h>
 
+// cgo's export header declares it dllexport on Windows, and clang rejects a later declaration adding that.
+#ifdef _WIN32
+__declspec(dllexport)
+#endif
 extern void goWritePty(GhosttyTerminal, void*, uint8_t*, size_t);
 
 static GhosttyResult agmux_install(GhosttyTerminal t, uintptr_t handle) {

@@ -94,7 +94,7 @@ func createHeld(name string, argv []string, size wire.Resize, hold uint32) (bool
 	if len(argv) == 0 {
 		sh := os.Getenv("SHELL")
 		if sh == "" {
-			sh = "/bin/sh"
+			sh = defaultShell()
 		}
 		argv = []string{sh}
 	}
