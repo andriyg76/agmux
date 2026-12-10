@@ -67,8 +67,9 @@ labels, tracked env, and the cwd from OSC 7 in zmx's URI form. Output and TaskCo
 ## Black-box parity
 
 zmx's own suites are the oracle: `test/*.bats` on zmx-win's `windows` branch and agterm's
-`scripts/zmx-patches/check.py`. `scripts/zmx-shim.sh` stands in for the zmx binary: a command that would create a
+`scripts/zmx-patches/check.py`. `cmd/zmxshim` stands in for the zmx binary: a command that would create a
 session has agmux create it, then the real zmx client runs unchanged, so every check drives an agmux daemon.
+A create agmux refuses for any reason but "exists" stops the shim rather than fall through to a zmx daemon.
 Each suite also runs against real zmx as the reference; results are in `docs/results/issue-19/`.
 
 Not yet:
@@ -77,9 +78,6 @@ Not yet:
 - A Create that reaches a daemon after its last session ended but before it exits is lost to the exit; the
   client then retries against a fresh daemon only when the call itself fails.
 - macOS pty (`ptyhost_other.go`).
-- On Windows each session's ConPTY output is a blocking anonymous pipe, so the daemon holds about two OS threads a
-  session (206 for 100); overlapped named pipes would let Go's poller take them.
-- zmx-win's test of the process tree expects the daemon to be named `zmx.exe`; agmux's is `agmux.exe`.
 
 ## Stage 4w (Windows)
 
@@ -91,10 +89,10 @@ Not yet:
   PowerShell (`$LASTEXITCODE` zeroed first; write chunks read by a reader the daemon waits for) or cmd (`%errorlevel%`
   on its own line; write chunks collected for `certutil -decode`).
 - A cwd is reported as `file://host/D:/dir`, as zmx-win does.
+- ConPTY input and output are overlapped named pipes on the daemon's side, so Go's poller serves them, and a
+  program's exit is waited for on the thread pool (`RegisterWaitForSingleObject`): no OS thread per session.
 - Built on Linux: cgo with `zig cc -target <arch>-windows-gnu` against the release's windows-gnu libghostty-vt, so
-  the exe needs only system DLLs. `.github/workflows/agmux-windows.yml` builds amd64 and arm64, runs zmx-win's
-  Pester suite (`test/windows` on the `windows` branch) against zmx.exe and against agmux behind `cmd/zmxshim`, and
-  runs `scripts/bench-windows.ps1`.
+  the exe needs only system DLLs. `.github/workflows/agmux.yml` tests and benches it as on Linux (see README).
 
 ## Roles
 

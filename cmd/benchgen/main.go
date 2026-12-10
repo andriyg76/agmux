@@ -1,9 +1,9 @@
-// benchgen is the program every session runs in scripts/bench-windows.ps1, the same on both sides.
+// benchgen is the program every session runs in cmd/zmxbench, the same on both sides and both OSes.
 //
 //	benchgen STARTFILE LOADFLAG
 //
 // It writes its start time (Unix ns) to STARTFILE, then idles, reading and dropping its input. While LOADFLAG exists it
-// prints about 8.5 KB every 100 ms, the load scripts/bench.py's generator makes on Linux.
+// prints about 8.5 KB every 100 ms.
 package main
 
 import (

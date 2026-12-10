@@ -18,13 +18,16 @@ Linux and Windows (ConPTY, amd64 and arm64); macOS has no pty host yet. See the 
 
 ## Black-box parity with zmx
 
-`scripts/blackbox.sh ZMX AGMUX ZMX_TESTS CHECK_PY RESULTS` runs zmx's own suites (zmx-win's `test/*.bats` and
-agterm's `scripts/zmx-patches/check.py`) against real zmx and against an agmux daemon, through
-`scripts/zmx-shim.sh`, and writes a side-by-side `summary.md`.
+`.github/workflows/agmux.yml` runs the same two checks on Linux and Windows, each against zmx-win's own zmx and
+against agmux, and puts the results on one page:
 
-On Windows, `.github/workflows/agmux-windows.yml` does the same with zmx-win's Pester suite, through
-`cmd/zmxshim` (a Go port of the shim that refuses to let a failed agmux create fall through to a zmx daemon), and
-runs `scripts/bench-windows.ps1`. A Windows build from Linux:
+- zmx-win's own suite (`test/*.bats`, `test/windows` Pester) through `cmd/zmxshim`, which stands in for zmx and has
+  agmux create every session; agmux runs as `agmux/zmx[.exe]`, so the process tree reads as zmx's.
+  `scripts/blackbox.sh ZMX AGMUX ZMX_TESTS RESULTS [CHECK_PY]` is the Linux side, runnable locally, optionally with
+  agterm's `scripts/zmx-patches/check.py`; `scripts/suite-summary.py` summarizes both OSes' JUnit the same way.
+- `cmd/zmxbench`: N sessions on zmx daemons against N on agmux, with the same phases and rows on both OSes.
+
+A Windows build from Linux:
 
     scripts/fetch-ghostty-vt.sh --windows amd64
     GOOS=windows GOARCH=amd64 CGO_ENABLED=1 CC="zig cc -target x86_64-windows-gnu" go build -tags ghosttyvt ./cmd/agmux

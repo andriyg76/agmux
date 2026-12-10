@@ -1,49 +1,26 @@
 #!/usr/bin/env bash
-# blackbox.sh: zmx's own test suites against real zmx (the reference) and against an agmux daemon.
-# Usage: scripts/blackbox.sh ZMX AGMUX ZMX_TESTS CHECK_PY RESULTS
+# blackbox.sh: zmx's own test suites against real zmx (the reference) and against agmux, on Linux.
+# Usage: scripts/blackbox.sh ZMX AGMUX ZMX_TESTS RESULTS [CHECK_PY]
 #   ZMX_TESTS  the test/ directory of zmx-win's windows branch (git archive origin/windows test)
-#   CHECK_PY   agterm's scripts/zmx-patches/check.py
-# Needs bats on PATH (or BATS=...). Writes bats-{zmx,agmux}.tap, check-{zmx,agmux}.log and summary.md.
+#   CHECK_PY   agterm's scripts/zmx-patches/check.py, optional
+# Needs bats on PATH (or BATS=...) and Go. agmux runs as zmx behind cmd/zmxshim, as on Windows. Writes
+# bats-{zmx,agmux}.xml, check-{zmx,agmux}.log and, through suite-summary.py, summary.md.
 set -u
-[[ $# -eq 5 ]] || { sed -n 2,6p "$0" >&2; exit 2; }
-zmx=$(realpath "$1") agmux=$(realpath "$2") tests=$(realpath "$3") check=$(realpath "$4") out=$5
+[[ $# -eq 4 || $# -eq 5 ]] || { sed -n 2,7p "$0" >&2; exit 2; }
+root=$(cd "$(dirname "$0")/.." && pwd)
+zmx=$(realpath "$1") agmux=$(realpath "$2") tests=$(realpath "$3") out=$4 check=${5:+$(realpath "$5")}
 bats=${BATS:-bats}
 mkdir -p "$out" && out=$(realpath "$out")
-shim=$out/zmx-shim
-sed -e "s|@ZMX_REAL@|$zmx|" -e "s|@AGMUX@|$agmux|" "$(dirname "$0")/zmx-shim.sh" > "$shim"
-chmod +x "$shim"
+shim=$out/shim
+rm -rf "$shim" && mkdir -p "$shim/real" "$shim/agmux"
+(cd "$root" && go build -o "$shim/zmx" ./cmd/zmxshim) || exit 1
+cp "$zmx" "$shim/real/zmx" && cp "$agmux" "$shim/agmux/zmx"
 
 for side in zmx agmux; do
-  bin=$zmx; [[ $side == agmux ]] && bin=$shim
-  (cd "$tests/.." && BATS_TEST_TIMEOUT=20 ZMX=$bin "$bats" --tap "$tests"/*.bats > "$out/bats-$side.tap" 2>&1)
-  (cd "$out" && timeout 600 python3 -I "$check" "$bin" > "$out/check-$side.log" 2>&1)
+  bin=$zmx; [[ $side == agmux ]] && bin=$shim/zmx
+  (cd "$tests/.." && BATS_TEST_TIMEOUT=20 ZMX=$bin "$bats" --formatter junit "$tests"/*.bats > "$out/bats-$side.xml" 2>"$out/bats-$side.err")
+  if [[ -n $check ]]; then
+    (cd "$out" && timeout 600 python3 -I "$check" "$bin" > "$out/check-$side.log" 2>&1)
+  fi
 done
-
-count() { grep -cE "$1" "$2"; }
-{
-  echo "# zmx black-box suites: reference zmx vs agmux daemon"
-  echo
-  echo "- zmx: \`$("$zmx" version 2>/dev/null | head -1)\`"
-  echo "- agmux: \`$("$agmux" version)\`"
-  echo
-  echo "| suite | zmx | agmux |"
-  echo "|---|---|---|"
-  echo "| bats (zmx-win test/) | $(count '^ok' "$out/bats-zmx.tap") ok / $(count '^not ok' "$out/bats-zmx.tap") not ok" \
-    "| $(count '^ok' "$out/bats-agmux.tap") ok / $(count '^not ok' "$out/bats-agmux.tap") not ok |"
-  echo "| check.py (agterm patches) | $(count '^PASS' "$out/check-zmx.log") PASS / $(count '^FAIL' "$out/check-zmx.log") FAIL" \
-    "| $(count '^PASS' "$out/check-agmux.log") PASS / $(count '^FAIL' "$out/check-agmux.log") FAIL |"
-  echo
-  echo "## Differences"
-  echo
-  echo "| check | zmx | agmux |"
-  echo "|---|---|---|"
-  join -t $'\t' -a1 -a2 -e missing -o 0,1.2,2.2 \
-    <(sed -nE 's/^(ok|not ok) [0-9]+ ([^#]*[^ #]).*/bats: \2\t\1/p' "$out/bats-zmx.tap" | sort) \
-    <(sed -nE 's/^(ok|not ok) [0-9]+ ([^#]*[^ #]).*/bats: \2\t\1/p' "$out/bats-agmux.tap" | sort) |
-    awk -F'\t' '$2 != $3 { printf "| %s | %s | %s |\n", $1, $2, $3 }'
-  join -t $'\t' -a1 -a2 -e missing -o 0,1.2,2.2 \
-    <(sed -nE 's/^(PASS|FAIL) ([^:]*[^: ]).*/check: \2\t\1/p' "$out/check-zmx.log" | sort) \
-    <(sed -nE 's/^(PASS|FAIL) ([^:]*[^: ]).*/check: \2\t\1/p' "$out/check-agmux.log" | sort) |
-    awk -F'\t' '$2 != $3 { printf "| %s | %s | %s |\n", $1, $2, $3 }'
-} > "$out/summary.md"
-cat "$out/summary.md"
+python3 -I "$root/scripts/suite-summary.py" "$out" "linux/$(uname -m): zmx \`$("$zmx" version 2>/dev/null | head -1 | tr -s ' \t' ' ')\`, agmux \`$("$agmux" version)\`"

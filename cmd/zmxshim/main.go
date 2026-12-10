@@ -1,11 +1,12 @@
-// zmxshim stands in for the zmx binary and makes agmux own every session, as scripts/zmx-shim.sh does for the bats
-// suite. A command that would create a session (attach, run) has agmux create it first, then the real zmx client
-// runs unchanged against the agmux daemon. A create agmux fails for any reason but "exists" stops the shim, or the
-// real zmx would create the session on a zmx daemon and the suite would pass without agmux.
+// zmxshim stands in for the zmx binary and makes agmux own every session, for zmx's own suites. A command that
+// would create a session (attach, run) has agmux create it first, then the real zmx client runs unchanged against
+// the agmux daemon. A create agmux fails for any reason but "exists" stops the shim, or the real zmx would create
+// the session on a zmx daemon and the suite would pass without agmux.
 //
-// The suites clear ZMX_* from the environment, so the binaries are found by their place: agmux[.exe] next to the
-// shim and the real client at real/zmx[.exe], named zmx so the process tree reads as zmx's. AGMUX_SHIM_AGMUX and
-// AGMUX_SHIM_ZMX override them. Each decision is appended to zmxshim.log next to the shim.
+// The suites clear ZMX_* from the environment, so the binaries are found by their place: agmux at agmux/zmx[.exe]
+// and the real client at real/zmx[.exe]. Both are named zmx, as a drop-in agmux would be, so the process tree a suite
+// inspects reads as zmx's. AGMUX_SHIM_AGMUX and AGMUX_SHIM_ZMX override them. Each decision is appended to
+// zmxshim.log next to the shim.
 package main
 
 import (
@@ -34,7 +35,7 @@ func main() {
 	if f, err := os.OpenFile(filepath.Join(dir, "zmxshim.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
 		logf = f
 	}
-	agmux, zmx := locate("AGMUX_SHIM_AGMUX", dir, "agmux"), locate("AGMUX_SHIM_ZMX", dir, filepath.Join("real", "zmx"))
+	agmux, zmx := locate("AGMUX_SHIM_AGMUX", dir, filepath.Join("agmux", "zmx")), locate("AGMUX_SHIM_ZMX", dir, filepath.Join("real", "zmx"))
 	args := os.Args[1:]
 	logLine("argv %q ZMX_DIR=%q", args, os.Getenv("ZMX_DIR"))
 	var stdin []byte
