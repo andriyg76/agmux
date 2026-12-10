@@ -166,12 +166,14 @@ func (s *Session) post(ev event) bool {
 	}
 }
 
+// readPty copies only what each read returned: a program writing line by line makes thousands of small
+// reads a second, and a fresh 32 KiB buffer per read was most of the daemon's CPU, in the garbage collector.
 func (s *Session) readPty() {
+	buf := make([]byte, 32<<10)
 	for {
-		buf := make([]byte, 32<<10)
 		n, err := s.pty.Read(buf)
 		if n > 0 {
-			if !s.post(event{kind: evPty, data: buf[:n]}) {
+			if !s.post(event{kind: evPty, data: append([]byte(nil), buf[:n]...)}) {
 				return
 			}
 		}

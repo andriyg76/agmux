@@ -25,13 +25,13 @@ func start(spec Spec) (Pty, error) {
 	if err != nil {
 		return nil, err
 	}
-	fd := int(master.Fd())
-	if err := unix.IoctlSetPointerInt(fd, unix.TIOCSPTLCK, 0); err != nil {
+	p := &linuxPty{master: master}
+	if err := p.ioctl(func(fd int) error { return unix.IoctlSetPointerInt(fd, unix.TIOCSPTLCK, 0) }); err != nil {
 		master.Close()
 		return nil, fmt.Errorf("unlockpt: %w", err)
 	}
-	n, err := unix.IoctlGetUint32(fd, unix.TIOCGPTN)
-	if err != nil {
+	var n uint32
+	if err := p.ioctl(func(fd int) (err error) { n, err = unix.IoctlGetUint32(fd, unix.TIOCGPTN); return }); err != nil {
 		master.Close()
 		return nil, fmt.Errorf("ptsname: %w", err)
 	}
@@ -41,7 +41,6 @@ func start(spec Spec) (Pty, error) {
 		return nil, err
 	}
 	defer slave.Close()
-	p := &linuxPty{master: master}
 	if err := p.Resize(spec.Cols, spec.Rows); err != nil {
 		master.Close()
 		return nil, err
@@ -83,7 +82,9 @@ func (p *linuxPty) Resize(cols, rows uint16) error {
 	if cols == 0 || rows == 0 {
 		return nil
 	}
-	return unix.IoctlSetWinsize(int(p.master.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Row: rows, Col: cols})
+	return p.ioctl(func(fd int) error {
+		return unix.IoctlSetWinsize(fd, unix.TIOCSWINSZ, &unix.Winsize{Row: rows, Col: cols})
+	})
 }
 
 func (p *linuxPty) Wait() (ExitStatus, error) {
@@ -104,7 +105,8 @@ func (p *linuxPty) Signal(sig syscall.Signal) error { return syscall.Kill(-p.cmd
 
 // Winch reaches the terminal's foreground job, which under an interactive shell is not the shell's group.
 func (p *linuxPty) Winch() error {
-	fg, err := unix.IoctlGetInt(int(p.master.Fd()), unix.TIOCGPGRP)
+	var fg int
+	err := p.ioctl(func(fd int) (err error) { fg, err = unix.IoctlGetInt(fd, unix.TIOCGPGRP); return })
 	if err != nil || fg <= 0 {
 		return p.Signal(syscall.SIGWINCH)
 	}
@@ -116,4 +118,18 @@ func (p *linuxPty) Close() error { return p.master.Close() }
 func (p *linuxPty) Kill() error {
 	_ = p.Signal(syscall.SIGHUP)
 	return p.Signal(syscall.SIGKILL)
+}
+
+// ioctl runs fn on the master without os.File.Fd, which would switch the file to blocking mode and take the
+// pty's reads off the netpoller: one OS thread per session, parked in read(2).
+func (p *linuxPty) ioctl(fn func(fd int) error) error {
+	rc, err := p.master.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var ferr error
+	if err := rc.Control(func(fd uintptr) { ferr = fn(int(fd)) }); err != nil {
+		return err
+	}
+	return ferr
 }
