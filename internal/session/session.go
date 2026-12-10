@@ -241,11 +241,12 @@ func (c *client) write() {
 
 func (s *Session) send(c *client, tag wire.Tag, p []byte) {
 	c.pending.Add(1)
+	// a full queue holds the session back until the client reads, as a slow terminal holds back its program; zmx
+	// loses no output either. A client that stops reading fails its write deadline, and its writer then drains.
 	select {
 	case c.out <- wire.AppendFrame(nil, tag, p):
-	default: // a client this far behind is dropped rather than stalling the session
+	case <-c.writerDone:
 		c.pending.Add(-1)
-		s.log.Printf("dropping a client that stopped reading")
 		s.drop(c)
 	}
 }
