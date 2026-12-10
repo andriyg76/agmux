@@ -15,7 +15,9 @@ var ErrNotImplemented = errors.New("ptyhost: not implemented on this platform ye
 var errEOF = io.EOF
 
 type Spec struct {
-	Argv       []string
+	Argv []string
+	// Login starts Argv[0] with "-name" for its argv[0] where the OS has that convention (not Windows)
+	Login      bool
 	Env        []string
 	Dir        string
 	Cols, Rows uint16

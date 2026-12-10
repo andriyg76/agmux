@@ -22,6 +22,8 @@ type Request struct {
 	Cols uint16   `json:"cols,omitempty"`
 	Rows uint16   `json:"rows,omitempty"`
 	Hold uint32   `json:"hold,omitempty"` // seconds the program waits for a first attach; 0 for none
+	// Login runs Argv[0] as a login shell, "-name" for its argv[0], as zmx starts the shell it defaults to
+	Login bool `json:"login,omitempty"`
 
 	// demote
 	SuccessorPID     int    `json:"successorPid,omitempty"`

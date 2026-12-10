@@ -18,7 +18,9 @@ const usage = `usage: agmux <command>
   list | ls                 sessions in the zmx socket directory
   attach NAME [CMD...]      attach, creating the session with CMD (default $SHELL) if none answers;
                             Ctrl-\ detaches
-  new NAME [CMD...]         create a detached session (no-op if it answers)
+  new [--shell SH] NAME [CMD...]
+                            create a detached session (no-op if it answers); with no CMD, a login
+                            shell: SH, else $SHELL
   kill NAME                 end a session
   version                   agmux version and screen backend
   gens                      daemon generations in the zmx socket directory: pid, version, role, sessions
@@ -41,11 +43,15 @@ func main() {
 		}
 		err = client.Attach(os.Args[2], os.Args[3:])
 	case "new":
-		if len(os.Args) < 3 {
+		args, shell := os.Args[2:], ""
+		if len(args) > 1 && args[0] == "--shell" {
+			args, shell = args[2:], args[1]
+		}
+		if len(args) < 1 {
 			fmt.Fprint(os.Stderr, usage)
 			os.Exit(2)
 		}
-		err = client.New(os.Args[2], os.Args[3:])
+		err = client.New(args[0], args[1:], shell)
 	case "kill", "k":
 		if len(os.Args) != 3 {
 			fmt.Fprint(os.Stderr, usage)

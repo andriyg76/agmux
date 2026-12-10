@@ -92,8 +92,8 @@ func create(agmux string, args []string) (stdin []byte) {
 	switch {
 	case !isRun:
 		newArgs = append(newArgs, cmd...)
-	case runtime.GOOS != "windows": // zmx's run sessions are bash whatever $SHELL is, so its lines parse alike
-		newArgs = append(newArgs, "bash")
+	case runtime.GOOS != "windows": // zmx's run sessions are a login bash whatever $SHELL is, so its lines parse alike
+		newArgs = []string{"new", "--shell", "bash", name}
 	}
 	var stderr bytes.Buffer
 	code := run(agmux, newArgs, detached, &stderr, nil)

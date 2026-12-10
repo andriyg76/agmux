@@ -64,19 +64,23 @@ func ensureActive() (string, error) {
 
 // create asks the active generation for a session; false with nil error means it exists already.
 func create(name string, argv []string, size wire.Resize) (bool, error) {
-	return createHeld(name, argv, size, 0)
+	return createHeld(name, argv, "", size, 0)
 }
 
-func createHeld(name string, argv []string, size wire.Resize, hold uint32) (bool, error) {
+// createHeld runs argv, or with none a login shell: shell, else $SHELL, else the platform's default.
+func createHeld(name string, argv []string, shell string, size wire.Resize, hold uint32) (bool, error) {
 	if err := os.MkdirAll(Dir(), 0o700); err != nil {
 		return false, err
 	}
-	if len(argv) == 0 {
-		sh := os.Getenv("SHELL")
-		if sh == "" {
-			sh = defaultShell()
+	login := len(argv) == 0
+	if login {
+		if shell == "" {
+			shell = os.Getenv("SHELL")
 		}
-		argv = []string{sh}
+		if shell == "" {
+			shell = defaultShell()
+		}
+		argv = []string{shell}
 	}
 	cwd, _ := os.Getwd()
 	env := os.Environ()
@@ -85,7 +89,7 @@ func createHeld(name string, argv []string, size wire.Resize, hold uint32) (bool
 		if err != nil {
 			return false, err
 		}
-		rep, err := gen.Call(ctl, gen.Request{Op: "create", Name: name, Argv: argv, Env: env, Dir: cwd,
+		rep, err := gen.Call(ctl, gen.Request{Op: "create", Name: name, Argv: argv, Login: login, Env: env, Dir: cwd,
 			Cols: size.Cols, Rows: size.Rows, Hold: hold}, 10*time.Second)
 		switch {
 		case err != nil:
@@ -121,7 +125,7 @@ func Kill(name string) error {
 var ErrSessionExists = errors.New("session already exists")
 
 // New creates a detached session, as zmx attach --detached does.
-func New(name string, argv []string) error {
+func New(name string, argv []string, shell string) error {
 	name, err := SessionName(name)
 	if err != nil {
 		return err
@@ -137,7 +141,7 @@ func New(name string, argv []string) error {
 		}
 		hold = uint32(n)
 	}
-	created, err := createHeld(name, argv, wire.Resize{Rows: 24, Cols: 80}, hold)
+	created, err := createHeld(name, argv, shell, wire.Resize{Rows: 24, Cols: 80}, hold)
 	if err == nil && !created {
 		err = fmt.Errorf("%w: %s", ErrSessionExists, name)
 	}

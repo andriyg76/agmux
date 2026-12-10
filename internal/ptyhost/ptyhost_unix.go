@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -41,14 +42,19 @@ func start(spec Spec) (Pty, error) {
 		return nil, err
 	}
 
+	argv0 := spec.Argv[0]
+	if spec.Login {
+		argv0 = "-" + filepath.Base(argv0)
+	}
 	cmd := exec.Command(spec.Argv[0], spec.Argv[1:]...)
+	cmd.Args[0] = argv0
 	if spec.Gate != nil {
 		self, err := os.Executable()
 		if err != nil {
 			master.Close()
 			return nil, err
 		}
-		cmd = exec.Command(self, append([]string{GateCommand}, spec.Argv...)...)
+		cmd = exec.Command(self, append([]string{GateCommand, argv0}, spec.Argv...)...)
 		cmd.ExtraFiles = []*os.File{spec.Gate}
 	}
 	cmd.Env, cmd.Dir = spec.Env, spec.Dir
