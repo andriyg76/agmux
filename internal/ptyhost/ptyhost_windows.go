@@ -25,26 +25,21 @@ type conPty struct {
 	job     windows.Handle
 	pid     int
 
-	exited    chan struct{}
-	closeOnce sync.Once
+	exited     chan struct{}
+	closeOnce  sync.Once
+	unregister func() // ends the exit wait
 }
 
 func start(spec Spec) (Pty, error) {
 	if len(spec.Argv) == 0 {
 		return nil, errors.New("ptyhost: empty argv")
 	}
-	var inR, inW, outR, outW windows.Handle
-	if err := windows.CreatePipe(&inR, &inW, nil, 0); err != nil {
+	in, out, inR, outW, err := conPipes()
+	if err != nil {
 		return nil, err
 	}
-	if err := windows.CreatePipe(&outR, &outW, nil, 0); err != nil {
-		windows.CloseHandle(inR)
-		windows.CloseHandle(inW)
-		return nil, err
-	}
-	p := &conPty{in: os.NewFile(uintptr(inW), "conpty-in"), out: os.NewFile(uintptr(outR), "conpty-out"),
-		exited: make(chan struct{})}
-	err := windows.CreatePseudoConsole(coord(spec.Cols, spec.Rows), inR, outW, 0, &p.hpc)
+	p := &conPty{in: in, out: out, exited: make(chan struct{})}
+	err = windows.CreatePseudoConsole(coord(spec.Cols, spec.Rows), inR, outW, 0, &p.hpc)
 	// conhost holds its own duplicates of the far ends
 	windows.CloseHandle(inR)
 	windows.CloseHandle(outW)
@@ -57,7 +52,19 @@ func start(spec Spec) (Pty, error) {
 		p.Close()
 		return nil, err
 	}
-	go p.wait()
+	ready := make(chan struct{})
+	unregister, err := onExit(p.proc, func() {
+		<-ready
+		p.unregister()
+		p.exit()
+	})
+	if err != nil {
+		p.Kill()
+		p.Close()
+		return nil, err
+	}
+	p.unregister = unregister
+	close(ready)
 	if spec.Gate == nil {
 		windows.ResumeThread(p.thread)
 		return p, nil
@@ -138,8 +145,8 @@ func (p *conPty) hold(gate *os.File) {
 	windows.TerminateJobObject(p.job, 1)
 }
 
-func (p *conPty) wait() {
-	windows.WaitForSingleObject(p.proc, windows.INFINITE)
+// exit runs once the program is gone; closing the pseudo console ends the reads with EOF.
+func (p *conPty) exit() {
 	close(p.exited)
 	p.closeConsole()
 }
@@ -182,6 +189,9 @@ func (p *conPty) Wait() (ExitStatus, error) {
 func (p *conPty) Kill() error { return windows.TerminateJobObject(p.job, 1) }
 
 func (p *conPty) Close() error {
+	if p.unregister != nil {
+		p.unregister()
+	}
 	p.closeConsole()
 	p.in.Close()
 	p.out.Close()
