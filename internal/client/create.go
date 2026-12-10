@@ -1,8 +1,6 @@
 package client
 
 import (
-	"bufio"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -16,42 +14,21 @@ import (
 	"github.com/andriyg76/zmx-win/internal/wire"
 )
 
-const spawnWait = 3 * time.Second
+// spawnWait bounds a spawned daemon's way to Active, a demote of the older generation included.
+const spawnWait = 8 * time.Second
 
-func ctlCall(path string, req gen.Request) (gen.Reply, error) {
-	c, err := net.DialTimeout("unix", path, time.Second)
-	if err != nil {
-		return gen.Reply{}, err
-	}
-	defer c.Close()
-	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
-	b, _ := json.Marshal(req)
-	if _, err := c.Write(append(b, '\n')); err != nil {
-		return gen.Reply{}, err
-	}
-	line, err := bufio.NewReader(c).ReadBytes('\n')
-	if err != nil {
-		return gen.Reply{}, err
-	}
-	var rep gen.Reply
-	return rep, json.Unmarshal(line, &rep)
+// usable is an active generation this client may create in: one of its own version or newer. An older one is
+// left to the successor this client spawns, which demotes it.
+func usable() (gen.Gen, bool) {
+	a, ok := gen.FindActive(Dir())
+	return a, ok && gen.Compare(a.Meta.Version, gen.Version) >= 0
 }
 
-// activeCtl finds the active generation's control socket, "" when none answers.
-func activeCtl() string {
-	paths, _ := filepath.Glob(filepath.Join(gen.Dir(Dir()), "gen-*.ctl"))
-	for _, p := range paths {
-		if rep, err := ctlCall(p, gen.Request{Op: "info"}); err == nil && rep.Meta != nil && rep.Meta.Role == gen.Active.String() {
-			return p
-		}
-	}
-	return ""
-}
-
-// ensureActive returns the active generation's control socket, spawning this binary's daemon when none runs.
+// ensureActive returns the control socket of an active generation of this version or newer, spawning this
+// binary's daemon when none runs or the active one is older.
 func ensureActive() (string, error) {
-	if p := activeCtl(); p != "" {
-		return p, nil
+	if a, ok := usable(); ok {
+		return a.Ctl, nil
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -75,13 +52,14 @@ func ensureActive() (string, error) {
 		return "", err
 	}
 	_ = proc.Release()
-	// the spawned daemon may lose the lock to a concurrent one; either way an active one appears
+	// the spawned daemon may lose to a concurrent one of the same version; either way a usable one appears
 	for deadline := time.Now().Add(spawnWait); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		if p := activeCtl(); p != "" {
-			return p, nil
+		if a, ok := usable(); ok {
+			return a.Ctl, nil
 		}
 	}
-	return "", errors.New("no agmux daemon became active; see " + filepath.Join(logDir, "agmux.log"))
+	return "", errors.New("no agmux daemon of version " + gen.Version + " or newer became active; see " +
+		filepath.Join(logDir, "agmux.log"))
 }
 
 // create asks the active generation for a session; false with nil error means it exists already.
@@ -107,8 +85,8 @@ func createHeld(name string, argv []string, size wire.Resize, hold uint32) (bool
 		if err != nil {
 			return false, err
 		}
-		rep, err := ctlCall(ctl, gen.Request{Op: "create", Name: name, Argv: argv, Env: env, Dir: cwd,
-			Cols: size.Cols, Rows: size.Rows, Hold: hold})
+		rep, err := gen.Call(ctl, gen.Request{Op: "create", Name: name, Argv: argv, Env: env, Dir: cwd,
+			Cols: size.Cols, Rows: size.Rows, Hold: hold}, 10*time.Second)
 		switch {
 		case err != nil:
 			continue // the daemon exited between info and create

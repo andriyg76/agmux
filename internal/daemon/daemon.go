@@ -1,5 +1,9 @@
-// Package daemon is one generation process: its sessions, its role and the exit rule. Stage 2 runs active only
-// (no demote yet) and exits once its last session ends, as zmx keeps no daemon without a session.
+// Package daemon is one generation process: its sessions, its role and the exit rule.
+//
+// A generation starts as Starting and becomes Active by taking active.lock; when an older version holds it, the new
+// one demotes that one first (docs/agmux-design.md, Demote). A demoted generation is Retired for good: it keeps
+// serving its own sessions, refuses Create, and exits with its last session. An active one also exits with its last
+// session, as zmx keeps no daemon without one.
 package daemon
 
 import (
@@ -20,81 +24,174 @@ import (
 	"github.com/andriyg76/zmx-win/internal/session"
 )
 
-// Version is compared between generations by demote (stage 3).
-var Version = "0.0.0-dev"
-
-// idleGrace keeps a fresh daemon alive until its first Create arrives.
-const idleGrace = 10 * time.Second
+const (
+	// idleGrace keeps a fresh daemon alive until its first Create arrives.
+	idleGrace = 10 * time.Second
+	// startWait bounds the way to Active: demoting the older generation and taking the lock it released.
+	startWait = 5 * time.Second
+	// demoteWait is T in the design: an active generation that does not answer within it keeps the role.
+	demoteWait = 3 * time.Second
+)
 
 type Daemon struct {
-	dir  string
-	lock *gen.Lock
-	ctl  net.Listener
+	dir     string
+	pid     int
+	exe     string
+	started int64
+	ctl     net.Listener
 
-	mu       sync.Mutex
-	role     gen.Role
-	sessions map[string]*session.Session
-	empty    chan struct{} // signalled when the last session ends
+	mu        sync.Mutex
+	role      gen.Role
+	lock      *gen.Lock
+	successor int
+	sessions  map[string]*session.Session
+	wake      chan struct{} // a session ended or the role changed; Run re-checks the exit rule
+
+	// creating is held shared by every Create while it starts its session and exclusively by a demote, so a
+	// Create in flight when Draining begins finishes in this generation before the lock is released.
+	creating sync.RWMutex
 }
 
-// ErrAlreadyActive means another generation holds the role; the caller exits quietly.
-var ErrAlreadyActive = errors.New("another agmux generation is active")
+// ErrAlreadyActive means a generation of this version or newer is active; the caller exits quietly.
+var ErrAlreadyActive = errors.New("an agmux generation of this version or newer is active")
 
 func Run(dir string) error {
-	lock, err := gen.TryLock(dir)
-	if errors.Is(err, gen.ErrHeld) {
-		return ErrAlreadyActive
-	}
-	if err != nil {
+	if err := os.MkdirAll(gen.Dir(dir), 0o700); err != nil {
 		return err
 	}
-	defer lock.Unlock()
-
-	pid := os.Getpid()
-	ctlPath := gen.CtlPath(dir, pid)
+	d := &Daemon{dir: dir, pid: os.Getpid(), started: time.Now().Unix(), role: gen.Starting,
+		sessions: map[string]*session.Session{}, wake: make(chan struct{}, 1)}
+	d.exe, _ = os.Executable()
+	ctlPath := gen.CtlPath(dir, d.pid)
 	_ = os.Remove(ctlPath)
 	ctl, err := net.Listen("unix", ctlPath)
 	if err != nil {
 		return err
 	}
-	d := &Daemon{dir: dir, lock: lock, ctl: ctl, role: gen.Active,
-		sessions: map[string]*session.Session{}, empty: make(chan struct{}, 1)}
+	d.ctl = ctl
 	defer d.cleanup()
-	if err := d.writeMeta(); err != nil {
-		return err
-	}
 	go d.serve()
 
-	select {
-	case <-d.empty:
-	case <-time.After(idleGrace):
-		if d.count() > 0 {
-			<-d.empty
+	if err := d.becomeActive(); err != nil {
+		return err
+	}
+	log.Printf("generation %d active, version %s", d.pid, gen.Version)
+
+	idle := time.After(idleGrace)
+	for {
+		select {
+		case <-d.wake:
+		case <-idle:
+			idle = nil
+		}
+		d.mu.Lock()
+		n, role := len(d.sessions), d.role
+		d.mu.Unlock()
+		if n == 0 && (role == gen.Retired || idle == nil) {
+			log.Printf("generation %d exits: %s, no sessions", d.pid, role)
+			return nil
 		}
 	}
-	return nil
 }
 
-func (d *Daemon) count() int {
+// becomeActive takes active.lock, demoting an older active generation that holds it. A generation of this
+// version or newer keeps the role and this one exits; one that does not answer the demote keeps it too.
+func (d *Daemon) becomeActive() error {
+	demoted := map[int]bool{}
+	for deadline := time.Now().Add(startWait); ; time.Sleep(20 * time.Millisecond) {
+		lock, err := gen.TryLock(d.dir)
+		if err == nil {
+			d.mu.Lock()
+			d.lock, d.role = lock, gen.Active
+			d.mu.Unlock()
+			return d.writeMeta()
+		}
+		if !errors.Is(err, gen.ErrHeld) {
+			return err
+		}
+		if a, ok := gen.FindActive(d.dir); ok && a.Meta.PID != d.pid {
+			if gen.Compare(gen.Version, a.Meta.Version) <= 0 {
+				return ErrAlreadyActive
+			}
+			if !demoted[a.Meta.PID] {
+				rep, err := gen.Call(a.Ctl, gen.Request{Op: "demote", SuccessorPID: d.pid, SuccessorVersion: gen.Version}, demoteWait)
+				if err == nil && !rep.OK {
+					err = errors.New(rep.Error)
+				}
+				if err != nil {
+					return fmt.Errorf("active generation %d (version %s) did not demote: %w", a.Meta.PID, a.Meta.Version, err)
+				}
+				log.Printf("demoted generation %d (version %s)", a.Meta.PID, a.Meta.Version)
+				demoted[a.Meta.PID] = true
+			}
+		}
+		// held with no active answering: a generation between start and lock, or one draining for another
+		// successor; the lock settles within the wait
+		if time.Now().After(deadline) {
+			return errors.New("active.lock stays held and no generation demoted")
+		}
+	}
+}
+
+// demote is the older side: stop taking Create, let those in flight finish, release the lock, retire.
+func (d *Daemon) demote(req gen.Request) gen.Reply {
 	d.mu.Lock()
-	defer d.mu.Unlock()
-	return len(d.sessions)
+	role := d.role
+	switch {
+	case role == gen.Draining || role == gen.Retired:
+		d.mu.Unlock()
+		return gen.Reply{OK: true} // a second successor races the first for the lock
+	case role != gen.Active:
+		d.mu.Unlock()
+		return gen.Reply{Error: "not active"}
+	case gen.Compare(req.SuccessorVersion, gen.Version) <= 0:
+		d.mu.Unlock()
+		return gen.Reply{Error: fmt.Sprintf("version %s is not newer than %s", req.SuccessorVersion, gen.Version)}
+	}
+	d.role, d.successor = gen.Draining, req.SuccessorPID
+	d.mu.Unlock()
+
+	d.creating.Lock() // in-flight Creates finish here; their sessions are this generation's
+	d.creating.Unlock()
+
+	d.mu.Lock()
+	_ = d.lock.Unlock()
+	d.lock, d.role = nil, gen.Retired
+	n := len(d.sessions)
+	d.mu.Unlock()
+	_ = d.writeMeta()
+	log.Printf("generation %d retired for %d (version %s), %d sessions left", d.pid, req.SuccessorPID, req.SuccessorVersion, n)
+	d.signal()
+	return gen.Reply{OK: true}
+}
+
+func (d *Daemon) signal() {
+	select {
+	case d.wake <- struct{}{}:
+	default:
+	}
 }
 
 func (d *Daemon) writeMeta() error {
-	exe, _ := os.Executable()
-	b, _ := json.Marshal(d.meta(exe))
-	return os.WriteFile(gen.MetaPath(d.dir, os.Getpid()), b, 0o600)
+	b, _ := json.Marshal(d.meta())
+	return os.WriteFile(gen.MetaPath(d.dir, d.pid), b, 0o600)
 }
 
-func (d *Daemon) meta(exe string) *gen.Meta {
-	return &gen.Meta{Version: Version, PID: os.Getpid(), Binary: exe, Role: d.role.String(), Started: time.Now().Unix()}
+func (d *Daemon) meta() *gen.Meta {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return &gen.Meta{Version: gen.Version, PID: d.pid, Binary: d.exe, Role: d.role.String(), Started: d.started,
+		Sessions: len(d.sessions), Successor: d.successor}
 }
 
+// cleanup keeps the lock until the control socket is gone, so no client finds an active generation that exits.
 func (d *Daemon) cleanup() {
 	d.ctl.Close()
-	_ = os.Remove(gen.CtlPath(d.dir, os.Getpid()))
-	_ = os.Remove(gen.MetaPath(d.dir, os.Getpid()))
+	_ = os.Remove(gen.CtlPath(d.dir, d.pid))
+	_ = os.Remove(gen.MetaPath(d.dir, d.pid))
+	d.mu.Lock()
+	_ = d.lock.Unlock()
+	d.mu.Unlock()
 }
 
 func (d *Daemon) serve() {
@@ -128,22 +225,23 @@ func (d *Daemon) handle(conn net.Conn) {
 func (d *Daemon) do(req gen.Request) gen.Reply {
 	switch req.Op {
 	case "info":
-		exe, _ := os.Executable()
-		d.mu.Lock()
-		m := d.meta(exe)
-		d.mu.Unlock()
-		return gen.Reply{OK: true, Meta: m}
+		return gen.Reply{OK: true, Meta: d.meta()}
 	case "create":
 		return d.create(req)
+	case "demote":
+		return d.demote(req)
 	}
 	return gen.Reply{Error: fmt.Sprintf("unknown op %q", req.Op)}
 }
 
 func (d *Daemon) create(req gen.Request) gen.Reply {
+	d.creating.RLock()
+	defer d.creating.RUnlock()
 	d.mu.Lock()
 	if d.role != gen.Active {
+		succ := d.successor
 		d.mu.Unlock()
-		return gen.Reply{Retired: true, Error: "retired"}
+		return gen.Reply{Retired: true, Successor: succ, Error: gen.ErrRetired{Successor: succ}.Error()}
 	}
 	d.mu.Unlock()
 
@@ -167,14 +265,8 @@ func (d *Daemon) create(req gen.Request) gen.Reply {
 		log.Printf("session %s ended", req.Name)
 		d.mu.Lock()
 		delete(d.sessions, req.Name)
-		last := len(d.sessions) == 0
 		d.mu.Unlock()
-		if last {
-			select {
-			case d.empty <- struct{}{}:
-			default:
-			}
-		}
+		d.signal()
 	}()
 	return gen.Reply{OK: true}
 }

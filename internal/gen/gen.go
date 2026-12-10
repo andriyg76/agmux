@@ -48,6 +48,9 @@ type Meta struct {
 	Binary  string `json:"binary"`
 	Role    string `json:"role"`
 	Started int64  `json:"started"`
+	// Sessions this generation owns, and the successor that demoted it; info only.
+	Sessions  int `json:"sessions"`
+	Successor int `json:"successor,omitempty"`
 }
 
 // Lock is the active role. The kernel drops it with the process, so a dead generation never holds it.

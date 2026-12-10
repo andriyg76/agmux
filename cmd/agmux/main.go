@@ -9,6 +9,7 @@ import (
 
 	"github.com/andriyg76/zmx-win/internal/client"
 	"github.com/andriyg76/zmx-win/internal/daemon"
+	"github.com/andriyg76/zmx-win/internal/gen"
 	"github.com/andriyg76/zmx-win/internal/ptyhost"
 	"github.com/andriyg76/zmx-win/internal/vt"
 )
@@ -20,6 +21,7 @@ const usage = `usage: agmux <command>
   new NAME [CMD...]         create a detached session (no-op if it answers)
   kill NAME                 end a session
   version                   agmux version and screen backend
+  gens                      daemon generations in the zmx socket directory: pid, version, role, sessions
   daemon                    run a generation in the foreground (normally spawned by attach)
 `
 
@@ -50,8 +52,10 @@ func main() {
 			os.Exit(2)
 		}
 		err = client.Kill(os.Args[2])
+	case "gens":
+		err = gens()
 	case "version":
-		fmt.Printf("agmux %s, vt %s\n", daemon.Version, vt.Backend)
+		fmt.Printf("agmux %s, vt %s\n", gen.Version, vt.Backend)
 	case ptyhost.GateCommand:
 		ptyhost.RunGate(os.Args[2:])
 	case "daemon":
@@ -88,6 +92,20 @@ func list() error {
 		}
 		fmt.Fprintf(w, "%s\t%d\t%d\t%s\t%s\n", e.Name, e.Info.PID, e.Info.Clients,
 			strings.TrimSpace(e.Info.Cmd), e.Info.Cwd)
+	}
+	return w.Flush()
+}
+
+func gens() error {
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "PID\tVERSION\tROLE\tSESSIONS\tSUCCESSOR\tBINARY")
+	for _, g := range gen.List(client.Dir()) {
+		m := g.Meta
+		succ := "-"
+		if m.Successor != 0 {
+			succ = fmt.Sprint(m.Successor)
+		}
+		fmt.Fprintf(w, "%d\t%s\t%s\t%d\t%s\t%s\n", m.PID, m.Version, m.Role, m.Sessions, succ, m.Binary)
 	}
 	return w.Flush()
 }

@@ -94,6 +94,24 @@ Not yet:
 - Built on Linux: cgo with `zig cc -target <arch>-windows-gnu` against the release's windows-gnu libghostty-vt, so
   the exe needs only system DLLs. `.github/workflows/agmux.yml` tests and benches it as on Linux (see README).
 
+## Stage 3 (generations)
+
+As designed below, Roles to Session and generation exit, with these choices:
+
+- The version is `gen.Version`, set at build time (`-ldflags -X .../internal/gen.Version=1.2.3`); dotted numbers
+  compare numerically and a pre-release sorts below its release, so an unversioned `0.0.0-dev` build never demotes
+  a release.
+- A client uses an active generation of its own version or newer; an older or absent one makes it spawn its own
+  binary's daemon and wait up to 8 s for a usable active generation.
+- The starting daemon retries for 5 s: take `active.lock`, else demote the active generation if it is older (3 s
+  for the answer), else exit when it is the same or newer. A generation that does not answer `info` cannot be
+  demoted, so the role stays with it and the newer create fails after about 10 s.
+- Demote waits for Creates in flight through a read-write lock: each Create holds it shared, the demote takes it
+  exclusively after setting Draining, then releases `active.lock` and retires.
+- `agmux gens` lists the generations: pid, version, role, sessions, and the successor that demoted a retired one.
+  With several successors racing, that is the first to ask, not necessarily the one that won the lock.
+- `cmd/genscheck` checks the rules with two builds, versioned 0.1.0 and 0.2.0, on Linux and Windows.
+
 ## Roles
 
 - `active`: exactly one, the newest. Only it creates sessions.

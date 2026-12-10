@@ -4,6 +4,7 @@ name: agmux
 # agmux daemons, which run as zmx behind cmd/zmxshim (shim/zmx = shim, shim/real/zmx = zmx, shim/agmux/zmx = agmux):
 #   test   zmx-win's own suite (bats in test/, Pester in test/windows), summarized by scripts/suite-summary.py
 #   bench  cmd/zmxbench, N sessions on zmx daemons against the same N on agmux
+# and, on agmux alone, cmd/genscheck: the generation rules, with builds versioned 0.1.0 and 0.2.0.
 # The report job puts every summary in one page.
 on:
   push:
@@ -40,7 +41,11 @@ jobs:
           scripts/fetch-ghostty-vt.sh
           out=dist/linux-${{ matrix.arch }}
           CGO_ENABLED=1 go build -tags ghosttyvt -o $out/agmux ./cmd/agmux
-          for c in zmxshim benchgen zmxbench; do go build -o $out/$c ./cmd/$c; done
+          for c in zmxshim benchgen zmxbench genscheck; do go build -o $out/$c ./cmd/$c; done
+          for v in old:0.1.0 new:0.2.0; do
+            CGO_ENABLED=1 go build -tags ghosttyvt -ldflags "-X github.com/andriyg76/zmx-win/internal/gen.Version=${v#*:}" \
+              -o $out/gens/${v%:*}/agmux ./cmd/agmux
+          done
           $out/agmux version
 
       # cgo cross build: libghostty-vt's windows-gnu archive links with zig's mingw toolchain
@@ -53,7 +58,11 @@ jobs:
             out=dist/windows-$arch
             GOOS=windows GOARCH=$arch CGO_ENABLED=1 CC="zig cc -target $zarch-windows-gnu" \
               go build -tags ghosttyvt -o $out/agmux.exe ./cmd/agmux
-            for c in zmxshim benchgen zmxbench; do GOOS=windows GOARCH=$arch go build -o $out/$c.exe ./cmd/$c; done
+            for v in old:0.1.0 new:0.2.0; do
+              GOOS=windows GOARCH=$arch CGO_ENABLED=1 CC="zig cc -target $zarch-windows-gnu" go build -tags ghosttyvt \
+                -ldflags "-X github.com/andriyg76/zmx-win/internal/gen.Version=${v#*:}" -o $out/gens/${v%:*}/agmux.exe ./cmd/agmux
+            done
+            for c in zmxshim benchgen zmxbench genscheck; do GOOS=windows GOARCH=$arch go build -o $out/$c.exe ./cmd/$c; done
           done
 
       - run: ls -la dist/*
@@ -103,9 +112,15 @@ jobs:
       - name: Suite against zmx and agmux
         run: |
           arch=amd64; [ "$RUNNER_ARCH" = ARM64 ] && arch=arm64
-          chmod +x dist/linux-$arch/*
+          chmod -R +x dist/linux-$arch
           scripts/blackbox.sh zmx/zig-out/bin/zmx dist/linux-$arch/agmux zmx/test results
           cat results/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Generations
+        run: |
+          d=dist/linux-amd64; [ "$RUNNER_ARCH" = ARM64 ] && d=dist/linux-arm64
+          $d/genscheck -old $d/gens/old/agmux -new $d/gens/new/agmux -zmx zmx/zig-out/bin/zmx -out results/gens
+          rc=$?; cat results/gens/genscheck.md >> "$GITHUB_STEP_SUMMARY"; exit $rc
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -115,6 +130,7 @@ jobs:
             results/*.xml
             results/*.err
             results/summary.md
+            results/gens
             results/shim/zmxshim.log
           if-no-files-found: ignore
 
@@ -195,6 +211,15 @@ jobs:
           Get-Content results/summary.md | Add-Content $env:GITHUB_STEP_SUMMARY
           exit 0
 
+      - name: Generations
+        shell: pwsh
+        run: |
+          $d = if ($env:RUNNER_ARCH -eq 'ARM64') { 'dist/windows-arm64' } else { 'dist/windows-amd64' }
+          & "$d/genscheck.exe" -old "$d/gens/old/agmux.exe" -new "$d/gens/new/agmux.exe" -zmx zmx/zig-out/bin/zmx.exe -out results/gens
+          $rc = $LASTEXITCODE
+          Get-Content results/gens/genscheck.md -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
+          exit $rc
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -272,6 +297,8 @@ jobs:
             echo "# agmux against zmx, ${GITHUB_SHA:0:7}"
             echo; echo "# Tests"; echo
             for f in in/test-*/summary.md; do sed 's/^## /### /' "$f"; echo; done
+            echo "# Generations"; echo
+            for f in in/test-*/gens/genscheck.md; do sed 's/^## /### /' "$f"; echo; done
             echo "# Bench"; echo
             for f in in/bench-*/bench-*.md; do echo "### ${f#in/bench-}" | sed 's|/bench-.*||'; sed 's/^## .*//' "$f"; echo; done
           } > report.md

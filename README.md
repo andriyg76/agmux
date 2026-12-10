@@ -26,6 +26,7 @@ against agmux, and puts the results on one page:
   `scripts/blackbox.sh ZMX AGMUX ZMX_TESTS RESULTS [CHECK_PY]` is the Linux side, runnable locally, optionally with
   agterm's `scripts/zmx-patches/check.py`; `scripts/suite-summary.py` summarizes both OSes' JUnit the same way.
 - `cmd/zmxbench`: N sessions on zmx daemons against N on agmux, with the same phases and rows on both OSes.
+- `cmd/genscheck`: the generation rules (upgrade, demote, retire) with two agmux builds of different versions.
 
 A Windows build from Linux:
 
