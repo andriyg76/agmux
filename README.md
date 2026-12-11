@@ -1,8 +1,23 @@
 # agmux
 
 A Go session multiplexer, wire-compatible with agterm's patched zmx (1.0+ framing), whose daemons survive an
-upgrade as retired generations instead of handing sessions over.
-Split out of [andriyg76/zmx-win](https://github.com/andriyg76/zmx-win) (branch `agmux`, issue [#19](https://github.com/andriyg76/zmx-win/issues/19)), history kept. Design: [docs/agmux-design.md](docs/agmux-design.md).
+upgrade as retired generations instead of handing sessions over. One daemon serves every session.
+Design: [docs/agmux-design.md](docs/agmux-design.md).
+
+agmux is a rewrite, not a fork: it shares no code with zmx. Its specification is two inputs:
+
+- [zmx](https://github.com/neurosnap/zmx) by Eric Bower, the original: the session model, the CLI and the IPC
+  protocol (1.0+ framing).
+- agterm's zmx patches, [`scripts/zmx-patches/`](https://github.com/umputun/agterm/tree/master/scripts/zmx-patches):
+  the semantics of 0001, 0003–0008, 0011 and 0013 (managed leadership, atomic publish, exit file, single DA answer,
+  drain on exit, hold until attach), checked by its `check.py`.
+
+Also used: [zmx-win](https://github.com/andriyg76/zmx-win) for Windows behavior and as the test oracle (bats and
+Pester suites, branch `windows`), and [libghostty-vt](https://github.com/ghostty-org/ghostty), linked through cgo
+for the screen copy.
+
+The experiment's record, with every stage's results, is
+[andriyg76/zmx-win#19](https://github.com/andriyg76/zmx-win/issues/19).
 
 ```
 scripts/fetch-ghostty-vt.sh                                 # once: libghostty-vt into deps/ (Linux)
