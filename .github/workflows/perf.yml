@@ -1,8 +1,8 @@
 name: perf
 
 # Performance, kept apart from the API gate (api.yml): cmd/zmxbench runs N sessions on zmx daemons (andriyg76/zmx-win,
-# branch windows, ReleaseSafe) against the same N on agmux, on Linux and Windows, x86_64 and arm64. Reported, not
-# gated; docs/perf-plan.md says what is measured, what is still missing and the budgets a gate would hold.
+# branch windows, ReleaseSafe) against the same N on agmux, on Linux and Windows, x86_64 and arm64; cmd/slowbench adds
+# one slow client beside N quiet sessions, on Linux. Reported, not gated; docs/perf-plan.md says what is measured, what is still missing and the budgets a gate would hold.
 on:
   workflow_dispatch:
     inputs:
@@ -77,6 +77,19 @@ jobs:
           chmod +x $d/* || true
           $run $d/zmxbench$x -zmx zmx/zig-out/bin/zmx$x -agmux $d/agmux$x -gen $d/benchgen$x -n ${{ matrix.n }} -out bench
           cat bench/*.md >> "$GITHUB_STEP_SUMMARY"
+
+      # slowbench (docs/perf-plan.md stages 3 and 4) needs /bin/sh and yes; reported, not gated, like zmxbench
+      - name: Slow client
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          arch=amd64; [ "$RUNNER_ARCH" = ARM64 ] && arch=arm64
+          d=dist/linux-$arch
+          for m in throttle stall; do
+            $d/slowbench -zmx zmx/zig-out/bin/zmx -agmux $d/agmux -n ${{ matrix.n }} -mode $m -out bench/bench-slow-$m.md \
+              || echo "::warning::slowbench -mode $m: agmux over budget or broken"
+            cat bench/bench-slow-$m.md >> "$GITHUB_STEP_SUMMARY" || true
+          done
 
       - uses: actions/upload-artifact@v4
         if: always()
