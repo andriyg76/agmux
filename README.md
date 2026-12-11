@@ -15,8 +15,7 @@ called `zmx`, with the same arguments. So agmux keeps API compatibility with agt
 - the CLI agterm uses: commands, arguments, output and exit codes, agterm's own additions included (`attach
   --detached`, `screen`, `type`). An option agterm uses stays even where upstream zmx dropped or never had it.
 
-The daemon side is there: zmx's own suites pass with agmux daemons and the real zmx client. The CLI is not yet
-([#13](https://github.com/andriyg76/agmux/issues/13)).
+zmx's own suites and agterm's `check.py` run against the agmux binary alone, its CLI and daemon both.
 
 agmux is a rewrite, not a fork: it shares no code with zmx. Its specification is two inputs:
 
@@ -49,7 +48,7 @@ Linux, macOS, and Windows (ConPTY, amd64 and arm64). See the design's stage sect
 
 - `api.yml`, the API gate: zmx-win's own suite (bats; Pester on Windows) and
   agterm's `check.py` against real zmx and against agmux, on Linux x86_64/aarch64, macOS arm64 and Windows
-  x64/arm64. agmux runs as `zmx` behind `cmd/zmxshim`, so the real zmx client drives agmux daemons.
+  x64/arm64, with the agmux binary in zmx's place.
   `scripts/suite-summary.py` fails the job on any test zmx passes and agmux does not. `cmd/genscheck` checks the
   generation rules. `scripts/blackbox.sh ZMX AGMUX ZMX_TESTS RESULTS [CHECK_PY]` runs the Linux and macOS side locally.
 - Runs on pushes and pull requests to `main`, and by hand. Dependencies are cached: Go modules, zig,
