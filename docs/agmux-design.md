@@ -67,10 +67,9 @@ labels, tracked env, and the cwd from OSC 7 in zmx's URI form. Output and TaskCo
 ## Black-box parity
 
 zmx's own suites are the oracle: `test/*.bats` on zmx-win's `windows` branch and agterm's
-`scripts/zmx-patches/check.py`. `cmd/zmxshim` stands in for the zmx binary: a command that would create a
-session has agmux create it, then the real zmx client runs unchanged, so every check drives an agmux daemon.
-A create agmux refuses for any reason but "exists" stops the shim rather than fall through to a zmx daemon.
-Each suite also runs against real zmx as the reference; results are in `docs/results/issue-19/`.
+`scripts/zmx-patches/check.py`. They run the agmux binary in zmx's place, its CLI and daemons both, and
+against real zmx as the reference. Until the CLI was ported, `cmd/zmxshim` had the real zmx client drive agmux
+daemons; the results in `docs/results/issue-19/` were taken that way.
 
 Not yet:
 

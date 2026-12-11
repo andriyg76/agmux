@@ -54,7 +54,7 @@ func own(cmd string, args []string) (int, bool) {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "agmux:", err)
-		// cmd/zmxshim tells "exists, attach to it" (1) from a create that failed (3)
+		// a caller tells "exists, attach to it" (1) from a create that failed (3)
 		if errors.Is(err, client.ErrSessionExists) {
 			return 1, true
 		}
