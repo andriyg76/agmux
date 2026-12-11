@@ -85,6 +85,7 @@ jobs:
         run: |
           arch=amd64; [ "$RUNNER_ARCH" = ARM64 ] && arch=arm64
           d=dist/linux-$arch
+          sudo chown -R "$(id -u)" bench  # zmxbench wrote it as root
           for m in throttle stall; do
             $d/slowbench -zmx zmx/zig-out/bin/zmx -agmux $d/agmux -n ${{ matrix.n }} -mode $m -out bench/bench-slow-$m.md \
               || echo "::warning::slowbench -mode $m: agmux over budget or broken"
