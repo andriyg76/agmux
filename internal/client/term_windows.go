@@ -42,15 +42,20 @@ func (t *term) restore() {
 	}
 }
 
-func (t *term) size() wire.Resize {
-	var info windows.ConsoleScreenBufferInfo
-	if windows.GetConsoleScreenBufferInfo(t.out, &info) != nil {
-		return wire.Resize{Rows: 24, Cols: 120}
+func (t *term) size() wire.Resize { return TermSize() }
+
+// TermSize is the console window behind stdout, else stderr, else 24x120.
+func TermSize() wire.Resize {
+	for _, h := range []windows.Handle{windows.Handle(os.Stdout.Fd()), windows.Handle(os.Stderr.Fd())} {
+		var info windows.ConsoleScreenBufferInfo
+		if windows.GetConsoleScreenBufferInfo(h, &info) == nil {
+			return wire.Resize{
+				Rows: uint16(info.Window.Bottom - info.Window.Top + 1),
+				Cols: uint16(info.Window.Right - info.Window.Left + 1),
+			}
+		}
 	}
-	return wire.Resize{
-		Rows: uint16(info.Window.Bottom - info.Window.Top + 1),
-		Cols: uint16(info.Window.Right - info.Window.Left + 1),
-	}
+	return wire.Resize{Rows: 24, Cols: 120}
 }
 
 // watchResize polls: a console has no SIGWINCH, and WINDOW_BUFFER_SIZE_EVENT would need ReadConsoleInput
@@ -74,4 +79,12 @@ func (t *term) watchResize(fn func(wire.Resize)) (stop func()) {
 		}
 	}()
 	return func() { close(quit) }
+}
+
+var interruptSignals = []os.Signal{os.Interrupt}
+
+// StdinIsTTY says whether stdin is a console.
+func StdinIsTTY() bool {
+	var mode uint32
+	return windows.GetConsoleMode(windows.Handle(os.Stdin.Fd()), &mode) == nil
 }

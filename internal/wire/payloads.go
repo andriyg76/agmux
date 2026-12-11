@@ -39,6 +39,13 @@ type Capture struct {
 	Rows   uint32
 }
 
+func (c Capture) Bytes() []byte {
+	b := make([]byte, 8)
+	b[0] = c.Format
+	le.PutUint32(b[4:], c.Rows)
+	return b
+}
+
 func ParseCapture(p []byte) (Capture, error) {
 	if len(p) != 8 {
 		return Capture{}, fmt.Errorf("capture payload of %d bytes", len(p))
@@ -100,6 +107,16 @@ func (h ScreenHeader) Bytes() []byte {
 		b[16] = 1
 	}
 	return b
+}
+
+// ParseScreen splits a Screen reply into its header and text; ok is false when it is too short.
+func ParseScreen(p []byte) (h ScreenHeader, text []byte, ok bool) {
+	if len(p) < screenHeaderLen {
+		return h, nil, false
+	}
+	h = ScreenHeader{Revision: le.Uint64(p[0:]), Cols: le.Uint16(p[8:]), Rows: le.Uint16(p[10:]),
+		CursorX: le.Uint16(p[12:]), CursorY: le.Uint16(p[14:]), Alternate: p[16] != 0}
+	return h, p[screenHeaderLen:], true
 }
 
 const (

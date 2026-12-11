@@ -1,8 +1,7 @@
 name: api
 
 # The API gate: agmux against agterm's patched zmx (andriyg76/zmx-win, branch windows, the reference), on Linux
-# x86_64/aarch64, macOS arm64 and Windows x64/arm64. agmux daemons run behind cmd/zmxshim (shim/zmx = shim,
-# shim/real/zmx = zmx, shim/agmux/zmx = agmux), so the real zmx client drives them:
+# x86_64/aarch64, macOS arm64 and Windows x64/arm64. The suites run the agmux binary itself in zmx's place:
 #   test   zmx-win's own suite (bats in test/, Pester in test/windows) and, on Linux and macOS, agterm's
 #          scripts/zmx-patches/check.py; scripts/suite-summary.py fails the job on a test zmx passes and agmux does not
 #   gens   cmd/genscheck: the generation rules, with builds versioned 0.1.0 and 0.2.0
@@ -131,7 +130,6 @@ jobs:
             results/*.log
             results/summary.md
             results/gens
-            results/shim/zmxshim.log
           if-no-files-found: ignore
 
   test-windows:
@@ -181,23 +179,18 @@ jobs:
           merge-multiple: true
           path: dist
 
-      - name: Stage the shim
+      - name: Smoke
         shell: pwsh
         run: |
           $arch = if ($env:RUNNER_ARCH -eq 'ARM64') { 'arm64' } else { 'amd64' }
-          $shim = New-Item -ItemType Directory -Force results/shim
-          New-Item -ItemType Directory -Force (Join-Path $shim real), (Join-Path $shim agmux) | Out-Null
-          Copy-Item "dist/windows-$arch/zmxshim.exe" (Join-Path $shim zmx.exe)
-          Copy-Item zmx/zig-out/bin/zmx.exe (Join-Path $shim real\zmx.exe)
-          Copy-Item "dist/windows-$arch/agmux.exe" (Join-Path $shim agmux\zmx.exe)
-          # the session must be agmux's: a create the shim let through would leave a zmx-win daemon in its place
+          $agmux = "dist/windows-$arch/agmux.exe"
           $env:ZMX_DIR = Join-Path $env:RUNNER_TEMP 'agmux-smoke'
-          & results/shim/zmx.exe attach --detached smoke cmd.exe /c 'echo smoke-ok & ping -n 30 127.0.0.1 >nul'
+          & $agmux attach --detached smoke cmd.exe /c 'echo smoke-ok & ping -n 30 127.0.0.1 >nul'
           "attach --detached exited $LASTEXITCODE"
-          & results/shim/agmux/zmx.exe list
-          Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'zmx.exe', 'cmd.exe', 'conhost.exe' } |
+          & $agmux list
+          Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'agmux.exe', 'cmd.exe', 'conhost.exe' } |
             Format-Table ProcessId, ParentProcessId, Name, ExecutablePath -AutoSize -Wrap | Out-String -Width 300
-          & results/shim/zmx.exe kill smoke
+          & $agmux kill smoke
 
       - name: Install Pester
         shell: pwsh
@@ -212,7 +205,8 @@ jobs:
         env:
           ZMX_TEST_SSH_DEFAULT_SHELL: '1'
         run: |
-          $sides = [ordered]@{ zmx = 'results/shim/real/zmx.exe'; agmux = 'results/shim/zmx.exe' }
+          $arch = if ($env:RUNNER_ARCH -eq 'ARM64') { 'arm64' } else { 'amd64' }
+          $sides = [ordered]@{ zmx = 'zmx/zig-out/bin/zmx.exe'; agmux = "dist/windows-$arch/agmux.exe" }
           foreach ($side in $sides.Keys) {
             $env:ZMX_TEST_ARTIFACTS = Join-Path (Resolve-Path results) "artifacts-$side"
             # run.ps1 sets Pester's Run.Exit, so each side gets its own process
@@ -220,8 +214,8 @@ jobs:
               -ResultPath (Join-Path (Resolve-Path results) "pester-$side.xml")
             "$side`: exit $LASTEXITCODE"
           }
-          $z = (& results/shim/real/zmx.exe version | Select-Object -First 1) -replace '\s+', ' '
-          $a = & results/shim/agmux/zmx.exe version
+          $z = (& $sides.zmx version | Select-Object -First 1) -replace '\s+', ' '
+          $a = (& $sides.agmux version | Select-Object -First 1) -replace '\s+', ' '
           python scripts/suite-summary.py results "${{ matrix.os }}, ${{ matrix.shell }}: zmx ``$z``, agmux ``$a``"
           $rc = $LASTEXITCODE
           Get-Content results/summary.md | Add-Content $env:GITHUB_STEP_SUMMARY
@@ -246,7 +240,6 @@ jobs:
             results/summary.md
             results/gens
             results/artifacts-*
-            results/shim/zmxshim.log
           if-no-files-found: ignore
 
 
