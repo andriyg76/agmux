@@ -20,7 +20,212 @@ on:
         description: commit to test
         type: string
         default: ''
-      report:
+
+concurrency:
+  group: api-${{ inputs.ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_call' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ inputs.ref }}
+
+  test-unix:
+    needs: build
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: andriyg76/zmx-win
+          ref: windows
+          path: zmx
+
+      # check.py is agterm's own test of its zmx patches
+      - uses: actions/checkout@v4
+        with:
+          repository: umputun/agterm
+          path: agterm
+          sparse-checkout: scripts/zmx-patches
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Build zmx
+        working-directory: zmx
+        run: zig build
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: dist
+
+      - name: Install bats
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bats" bats@1.13.0
+          echo "$RUNNER_TEMP/bats/node_modules/.bin" >> "$GITHUB_PATH"
+
+      # blackbox.sh bounds check.py with GNU timeout
+      - name: Install coreutils (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install coreutils
+          echo "$(brew --prefix coreutils)/libexec/gnubin" >> "$GITHUB_PATH"
+
+      - name: Suite against zmx and agmux
+        run: |
+          d=dist/$(uname -s | tr '[:upper:]' '[:lower:]')-amd64; [ "$RUNNER_ARCH" = ARM64 ] && d=${d%-amd64}-arm64
+          echo "AGMUX_DIST=$d" >> "$GITHUB_ENV"
+          chmod -R +x $d
+          rc=0
+          scripts/blackbox.sh zmx/zig-out/bin/zmx $d/agmux zmx/test results agterm/scripts/zmx-patches/check.py || rc=$?
+          cat results/summary.md >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+
+      - name: Generations
+        if: success() || failure()
+        run: |
+          d=$AGMUX_DIST
+          $d/genscheck -old $d/gens/old/agmux -new $d/gens/new/agmux -zmx zmx/zig-out/bin/zmx -out results/gens
+          rc=$?; cat results/gens/genscheck.md >> "$GITHUB_STEP_SUMMARY"; exit $rc
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-${{ matrix.os }}
+          path: |
+            results/*.xml
+            results/*.err
+            results/*.log
+            results/summary.md
+            results/gens
+            results/shim/zmxshim.log
+          if-no-files-found: ignore
+
+  test-windows:
+    needs: build
+    name: test (${{ matrix.os }}, ${{ matrix.shell }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025, windows-11-arm]
+        shell: [powershell.exe, cmd.exe]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: andriyg76/zmx-win
+          ref: windows
+          path: zmx
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Build zmx
+        working-directory: zmx
+        run: zig build
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: dist
+
+      - name: Stage the shim
+        shell: pwsh
+        run: |
+          $arch = if ($env:RUNNER_ARCH -eq 'ARM64') { 'arm64' } else { 'amd64' }
+          $shim = New-Item -ItemType Directory -Force results/shim
+          New-Item -ItemType Directory -Force (Join-Path $shim real), (Join-Path $shim agmux) | Out-Null
+          Copy-Item "dist/windows-$arch/zmxshim.exe" (Join-Path $shim zmx.exe)
+          Copy-Item zmx/zig-out/bin/zmx.exe (Join-Path $shim real\zmx.exe)
+          Copy-Item "dist/windows-$arch/agmux.exe" (Join-Path $shim agmux\zmx.exe)
+          # the session must be agmux's: a create the shim let through would leave a zmx-win daemon in its place
+          $env:ZMX_DIR = Join-Path $env:RUNNER_TEMP 'agmux-smoke'
+          & results/shim/zmx.exe attach --detached smoke cmd.exe /c 'echo smoke-ok & ping -n 30 127.0.0.1 >nul'
+          "attach --detached exited $LASTEXITCODE"
+          & results/shim/agmux/zmx.exe list
+          Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'zmx.exe', 'cmd.exe', 'conhost.exe' } |
+            Format-Table ProcessId, ParentProcessId, Name, ExecutablePath -AutoSize -Wrap | Out-String -Width 300
+          & results/shim/zmx.exe kill smoke
+
+      - name: Install Pester
+        shell: pwsh
+        run: Install-Module Pester -MinimumVersion 5.5 -Scope CurrentUser -Force -SkipPublisherCheck
+
+      - name: Start sshd
+        shell: pwsh
+        run: zmx/test/windows/setup-sshd.ps1
+
+      - name: Suite against zmx and agmux
+        shell: pwsh
+        env:
+          ZMX_TEST_SSH_DEFAULT_SHELL: '1'
+        run: |
+          $sides = [ordered]@{ zmx = 'results/shim/real/zmx.exe'; agmux = 'results/shim/zmx.exe' }
+          foreach ($side in $sides.Keys) {
+            $env:ZMX_TEST_ARTIFACTS = Join-Path (Resolve-Path results) "artifacts-$side"
+            # run.ps1 sets Pester's Run.Exit, so each side gets its own process
+            pwsh -NoProfile -File zmx/test/windows/run.ps1 -Shell ${{ matrix.shell }} -Zmx (Resolve-Path $sides[$side]).Path `
+              -ResultPath (Join-Path (Resolve-Path results) "pester-$side.xml")
+            "$side`: exit $LASTEXITCODE"
+          }
+          $z = (& results/shim/real/zmx.exe version | Select-Object -First 1) -replace '\s+', ' '
+          $a = & results/shim/agmux/zmx.exe version
+          python scripts/suite-summary.py results "${{ matrix.os }}, ${{ matrix.shell }}: zmx ``$z``, agmux ``$a``"
+          $rc = $LASTEXITCODE
+          Get-Content results/summary.md | Add-Content $env:GITHUB_STEP_SUMMARY
+          exit $rc
+
+      - name: Generations
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          $d = if ($env:RUNNER_ARCH -eq 'ARM64') { 'dist/windows-arm64' } else { 'dist/windows-amd64' }
+          & "$d/genscheck.exe" -old "$d/gens/old/agmux.exe" -new "$d/gens/new/agmux.exe" -zmx zmx/zig-out/bin/zmx.exe -out results/gens
+          $rc = $LASTEXITCODE
+          Get-Content results/gens/genscheck.md -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
+          exit $rc
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-${{ matrix.os }}-${{ matrix.shell }}
+          path: |
+            results/*.xml
+            results/summary.md
+            results/gens
+            results/artifacts-*
+            results/shim/zmxshim.log
+          if-no-files-found: ignore
+
+
+  report:
     needs: [test-unix, test-windows]
     if: always()
     runs-on: ubuntu-latest
