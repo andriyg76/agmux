@@ -207,6 +207,7 @@ jobs:
         run: |
           $arch = if ($env:RUNNER_ARCH -eq 'ARM64') { 'arm64' } else { 'amd64' }
           $sides = [ordered]@{ zmx = 'zmx/zig-out/bin/zmx.exe'; agmux = "dist/windows-$arch/agmux.exe" }
+          New-Item -ItemType Directory -Force results | Out-Null
           foreach ($side in $sides.Keys) {
             $env:ZMX_TEST_ARTIFACTS = Join-Path (Resolve-Path results) "artifacts-$side"
             # run.ps1 sets Pester's Run.Exit, so each side gets its own process
