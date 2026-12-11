@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/andriyg76/agmux/internal/listen"
@@ -22,12 +21,8 @@ import (
 )
 
 const (
-	clientQueue = 1024
-	// writeTimeout bounds one write to a client; exitDrain bounds delivering what clients have not read
-	// after the program exited (0007).
-	writeTimeout = 2 * time.Second
-	exitDrain    = 2 * time.Second
-	ptyWriteMax  = 256 << 10 // zmx's PTY_WRITE_BUF_MAX: a Type that does not fit is rejected
+	exitDrain   = 2 * time.Second // bounds delivering what clients have not read after the program exited (0007)
+	ptyWriteMax = 256 << 10       // zmx's PTY_WRITE_BUF_MAX: a Type that does not fit is rejected
 )
 
 type Config struct {
@@ -74,20 +69,6 @@ type Session struct {
 	log        *log.Logger
 }
 
-type client struct {
-	conn        net.Conn
-	out         chan []byte
-	pending     atomic.Int64 // frames queued and not yet written
-	writerDone  chan struct{}
-	terminal    bool // sent Init: a `zmx attach`, not a one-shot request
-	managed     bool
-	claimOnInit bool
-	token       string
-	reclaimFrom string
-	told        int    // the role last sent, -1 for none
-	env         string // tracked environment an attach reported (EnvSet), read back by print-env
-}
-
 type event struct {
 	kind   int
 	data   []byte
@@ -103,6 +84,7 @@ const (
 	evGone
 	evHoldExpired
 	evTick
+	evCatchUp
 )
 
 // Start publishes the session socket first, so a losing creator never starts a program, then the program.
@@ -195,10 +177,10 @@ func (s *Session) accept() {
 		if err != nil {
 			return
 		}
-		c := &client{conn: conn, out: make(chan []byte, clientQueue), writerDone: make(chan struct{}), told: -1}
-		go c.write()
+		c := newClient(conn)
+		go c.write(func() { s.drained(c) })
 		if !s.post(event{kind: evJoin, client: c}) {
-			close(c.out)
+			c.close()
 			return
 		}
 		go s.readClient(c)
@@ -222,41 +204,12 @@ func (s *Session) readClient(c *client) {
 	}
 }
 
-// write drains the queue; a closed queue ends the connection once what was queued is out.
-func (c *client) write() {
-	defer close(c.writerDone)
-	for b := range c.out {
-		_ = c.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
-		_, err := c.conn.Write(b)
-		c.pending.Add(-1)
-		if err != nil {
-			break
-		}
-	}
-	c.conn.Close()
-	for range c.out { // a failed connection still lets the queue close
-		c.pending.Add(-1)
-	}
-}
-
-func (s *Session) send(c *client, tag wire.Tag, p []byte) {
-	c.pending.Add(1)
-	// a full queue holds the session back until the client reads, as a slow terminal holds back its program; zmx
-	// loses no output either. A client that stops reading fails its write deadline, and its writer then drains.
-	select {
-	case c.out <- wire.AppendFrame(nil, tag, p):
-	case <-c.writerDone:
-		c.pending.Add(-1)
-		s.drop(c)
-	}
-}
-
 func (s *Session) drop(c *client) {
 	if _, ok := s.clients[c]; !ok {
 		return
 	}
 	delete(s.clients, c)
-	close(c.out)
+	c.close()
 	if s.leader == c {
 		s.leader = nil
 		s.leaderGen++
@@ -303,12 +256,14 @@ func (s *Session) loop() {
 				s.releaseWrite(ev.data)
 			}
 			for c := range s.clients { // one-shot clients too: `zmx run` and `tail` read the output
-				s.send(c, wire.TagOutput, ev.data)
+				s.output(c, ev.data)
 			}
 		case evJoin:
 			s.clients[ev.client] = struct{}{}
 		case evGone:
 			s.drop(ev.client)
+		case evCatchUp:
+			s.catchUp(ev.client)
 		case evFrame:
 			if s.handle(ev.client, ev.frame) {
 				s.shutdown()
@@ -634,7 +589,7 @@ func (s *Session) shutdown() {
 	writers := make([]*client, 0, len(s.clients))
 	for c := range s.clients {
 		writers = append(writers, c)
-		close(c.out)
+		c.close()
 	}
 	s.clients, s.leader = map[*client]struct{}{}, nil
 	_ = listen.Remove(s.cfg.Dir, s.cfg.Name)

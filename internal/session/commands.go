@@ -84,7 +84,7 @@ func (s *Session) print(p []byte) {
 	s.hadOutput = true
 	s.revision++
 	for o := range s.clients {
-		s.send(o, wire.TagOutput, p)
+		s.output(o, p)
 	}
 	if len(s.clients) > 0 {
 		_ = s.pty.Winch()
