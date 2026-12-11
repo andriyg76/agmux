@@ -155,22 +155,28 @@ func (s *Session) post(ev event) bool {
 	}
 }
 
-// readPty reads into a pooled frame, after room for its header, and hands that frame to every client: a program
-// writing line by line makes thousands of small reads a second, and a fresh buffer per read was most of the
-// daemon's CPU, in the garbage collector.
+// readPty reads into a pooled read frame, after room for its header. A long read is handed on as it is; a short
+// one is copied into a short frame and the read frame is read into again. A program writing line by line makes
+// thousands of small reads a second, and a fresh buffer per read was most of the daemon's CPU, in the garbage
+// collector.
 func (s *Session) readPty() {
+	rf := allocFrame(readFrame)
+	defer func() { rf.release() }()
 	for {
-		f := allocFrame(smallFrame)
-		n, err := s.pty.Read(f.b[wire.HeaderLen:])
+		n, err := s.pty.Read(rf.b[wire.HeaderLen:readFrame])
 		if n > 0 {
-			f.b = f.b[:wire.HeaderLen+n]
-			wire.PutHeader(f.b, wire.TagOutput, n)
+			f := rf
+			if wire.HeaderLen+n <= shortMax {
+				f = newFrame(wire.TagOutput, rf.b[wire.HeaderLen:wire.HeaderLen+n])
+			} else {
+				f.b = f.b[:wire.HeaderLen+n]
+				wire.PutHeader(f.b, wire.TagOutput, n)
+				rf = allocFrame(readFrame)
+			}
 			if !s.post(event{kind: evPty, out: f, data: f.b[wire.HeaderLen:]}) {
 				f.release()
 				return
 			}
-		} else {
-			f.release()
 		}
 		if err != nil {
 			s.post(event{kind: evPtyEOF})

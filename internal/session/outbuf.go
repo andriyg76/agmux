@@ -10,20 +10,31 @@ import (
 
 // A frame is built once and shared by every client it goes to; the last writer done with it returns it to the
 // pool of its size class. get and put only take and return; a watcher goroutine sizes the pools (watchPools).
-// A small frame holds a whole pty read, which is read into it in place. A frame past the huge size (a long
-// history or capture) is allocated alone and left to the collector.
+// A read frame holds a whole pty read, read into it in place; a read that fits a short frame is copied into the
+// smallest that holds it, because a client's backlog is counted in what its frames hold and most reads are tens
+// of bytes. A frame past the huge size (a long history or capture) is allocated alone and left to the collector.
 const (
 	ptyRead    = 32 << 10
-	smallFrame = wire.HeaderLen + ptyRead
+	shortMin   = 64
+	shortMax   = 4 << 10
+	readFrame  = wire.HeaderLen + ptyRead
 	largeFrame = 1 << 20
 	hugeFrame  = 10 << 20
 )
 
-var framePools = [3]*framePool{
-	{size: smallFrame, floor: 12, class: 0},
-	{size: largeFrame, floor: 12, class: 1},
-	{size: hugeFrame, floor: 3, class: 2},
-}
+// framePools ascend by size: short frames 64 B to 4 KiB in powers of two, then read, large and huge.
+var framePools = func() []*framePool {
+	var ps []*framePool
+	for size := shortMin; size <= shortMax; size *= 2 {
+		ps = append(ps, &framePool{size: size, floor: 12})
+	}
+	ps = append(ps, &framePool{size: readFrame, floor: 12}, &framePool{size: largeFrame, floor: 12},
+		&framePool{size: hugeFrame, floor: 3})
+	for i, p := range ps {
+		p.class = int8(i)
+	}
+	return ps
+}()
 
 type framePool struct {
 	mu        sync.Mutex
@@ -122,18 +133,18 @@ func (p *framePool) put(f *frame) {
 	p.mu.Unlock()
 }
 
-// allocFrame is a frame for n bytes, header included, held once by the caller.
+// allocFrame is a frame for n bytes, header included, from the smallest class that holds it, held once by the
+// caller.
 func allocFrame(n int) *frame {
-	var f *frame
-	switch {
-	case n <= smallFrame:
-		f = framePools[0].get()
-	case n <= largeFrame:
-		f = framePools[1].get()
-	case n <= hugeFrame:
-		f = framePools[2].get()
-	default:
-		f = &frame{b: make([]byte, n), class: -1}
+	f := &frame{class: -1}
+	for _, p := range framePools {
+		if n <= p.size {
+			f = p.get()
+			break
+		}
+	}
+	if f.class < 0 {
+		f.b = make([]byte, n)
 	}
 	f.b = f.b[:n]
 	f.refs.Store(1)
