@@ -83,9 +83,7 @@ func (s *Session) print(p []byte) {
 	s.trackCwd()
 	s.hadOutput = true
 	s.revision++
-	for o := range s.clients {
-		s.output(o, p)
-	}
+	s.broadcast(p)
 	if len(s.clients) > 0 {
 		_ = s.pty.Winch()
 	}

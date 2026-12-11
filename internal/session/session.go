@@ -21,8 +21,11 @@ import (
 )
 
 const (
-	exitDrain   = 2 * time.Second // bounds delivering what clients have not read after the program exited (0007)
-	ptyWriteMax = 256 << 10       // zmx's PTY_WRITE_BUF_MAX: a Type that does not fit is rejected
+	readSmall   = 4 << 10
+	readLarge   = 32 << 10
+	shrinkAfter = 30 * time.Second // a buffer that grew for a burst goes back once this long passes without one
+	exitDrain   = 2 * time.Second  // bounds delivering what clients have not read after the program exited (0007)
+	ptyWriteMax = 256 << 10        // zmx's PTY_WRITE_BUF_MAX: a Type that does not fit is rejected
 )
 
 type Config struct {
@@ -72,6 +75,7 @@ type Session struct {
 type event struct {
 	kind   int
 	data   []byte
+	out    *frame // evPty: data as an Output frame, held by the event
 	client *client
 	frame  wire.Frame
 }
@@ -153,16 +157,29 @@ func (s *Session) post(ev event) bool {
 	}
 }
 
-// readPty copies only what each read returned: a program writing line by line makes thousands of small
-// reads a second, and a fresh 32 KiB buffer per read was most of the daemon's CPU, in the garbage collector.
+// readPty copies each read into a pooled frame of its size: a program writing line by line makes thousands of
+// small reads a second, and a fresh buffer per read was most of the daemon's CPU, in the garbage collector.
+// The read buffer grows when a read fills it and shrinks once no read has needed it for shrinkAfter; a blocked
+// read cannot swap it, so a session that went quiet keeps its size until it next writes.
 func (s *Session) readPty() {
-	buf := make([]byte, 32<<10)
+	buf := make([]byte, readSmall)
+	var bigAt time.Time
 	for {
 		n, err := s.pty.Read(buf)
 		if n > 0 {
-			if !s.post(event{kind: evPty, data: append([]byte(nil), buf[:n]...)}) {
+			f := newFrame(wire.TagOutput, buf[:n])
+			if !s.post(event{kind: evPty, out: f, data: f.b[wire.HeaderLen:]}) {
+				f.release()
 				return
 			}
+		}
+		switch {
+		case n == len(buf) && len(buf) == readSmall:
+			buf, bigAt = make([]byte, readLarge), time.Now()
+		case n > readSmall:
+			bigAt = time.Now()
+		case len(buf) == readLarge && time.Since(bigAt) >= shrinkAfter:
+			buf = make([]byte, readSmall)
 		}
 		if err != nil {
 			s.post(event{kind: evPtyEOF})
@@ -255,9 +272,8 @@ func (s *Session) loop() {
 			if s.writeReady != "" {
 				s.releaseWrite(ev.data)
 			}
-			for c := range s.clients { // one-shot clients too: `zmx run` and `tail` read the output
-				s.output(c, ev.data)
-			}
+			s.broadcastFrame(ev.out)
+			ev.out.release()
 		case evJoin:
 			s.clients[ev.client] = struct{}{}
 		case evGone:
