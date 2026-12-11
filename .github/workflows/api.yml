@@ -211,7 +211,9 @@ jobs:
           foreach ($side in $sides.Keys) {
             $env:ZMX_TEST_ARTIFACTS = Join-Path (Resolve-Path results) "artifacts-$side"
             # run.ps1 sets Pester's Run.Exit, so each side gets its own process
+            # agmux keeps its own name, so the suite is told which executable the daemon is
             pwsh -NoProfile -File zmx/test/windows/run.ps1 -Shell ${{ matrix.shell }} -Zmx (Resolve-Path $sides[$side]).Path `
+              -DaemonName (Split-Path -Leaf $sides[$side]) `
               -ResultPath (Join-Path (Resolve-Path results) "pester-$side.xml")
             "$side`: exit $LASTEXITCODE"
           }
