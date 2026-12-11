@@ -124,7 +124,6 @@ func (c *client) close() {
 func (c *client) write(drained func()) {
 	defer close(c.writerDone)
 	defer c.conn.Close()
-	var bufs [][]byte
 	for {
 		c.mu.Lock()
 		for len(c.queue) == 0 && !c.closed {
@@ -145,12 +144,13 @@ func (c *client) write(drained func()) {
 		if closed {
 			_ = c.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
 		}
-		bufs = bufs[:0]
+		// experiment (#2 regression on Windows): one Write per frame, as before #37, instead of net.Buffers
+		var err error
 		for _, f := range batch {
-			bufs = append(bufs, f.b)
+			if _, err = c.conn.Write(f.b); err != nil {
+				break
+			}
 		}
-		nb := net.Buffers(bufs) // WriteTo consumes its copy of the slice header, not bufs
-		_, err := nb.WriteTo(c.conn)
 		releaseAll(batch)
 		c.pending.Add(-int64(len(batch)))
 		c.mu.Lock()

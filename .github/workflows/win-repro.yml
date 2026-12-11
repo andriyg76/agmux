@@ -1,0 +1,149 @@
+name: win-repro
+
+# Temporary experiment, not for main: is the Windows gate regression after #37 in the per-client writer?
+# Builds agmux at four commits and runs zmx-win's Pester suite on Windows against each, three times per job.
+#   main  e737ac5  after #37
+#   pre37 b4cc6b0  before #37
+#   pr39  b3cf992  PR #39 merged with main
+#   exp   this branch: main with one Write per frame instead of net.Buffers
+on:
+  push:
+    branches: [claude/funny-bell-gamf0k]
+    paths: ['.github/workflows/win-repro.yml', 'internal/**']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (${{ matrix.label }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - { label: main, ref: e737ac546573bd94b32ab7c4884fb70659dd8734 }
+          - { label: pre37, ref: b4cc6b05bf6b5bfc6559b274b92177c775ef8adf }
+          - { label: pr39, ref: b3cf992c1d18ad66121f75fbb9a62251082e10b2 }
+          - { label: exp, ref: '' }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref || github.sha }}
+          fetch-depth: 0
+
+      - uses: actions/cache@v4
+        with:
+          path: deps
+          key: ghostty-vt-win-${{ hashFiles('scripts/fetch-ghostty-vt.sh') }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Build for Windows
+        run: |
+          git log --oneline -1
+          for arch in amd64 arm64; do
+            scripts/fetch-ghostty-vt.sh --windows $arch
+            zarch=x86_64; [ $arch = arm64 ] && zarch=aarch64
+            GOOS=windows GOARCH=$arch CGO_ENABLED=1 CC="zig cc -target $zarch-windows-gnu" \
+              go build -tags ghosttyvt -o win/windows-$arch/agmux.exe ./cmd/agmux
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win-${{ matrix.label }}
+          path: win
+
+  test:
+    needs: build
+    name: test (${{ matrix.label }}, ${{ matrix.os }}, ${{ matrix.shell }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        label: [main, pre37, pr39, exp]
+        os: [windows-2022, windows-2025, windows-11-arm]
+        shell: [powershell.exe, cmd.exe]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: andriyg76/zmx-win
+          ref: windows
+          path: zmx
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: win-${{ matrix.label }}
+          path: win
+
+      - name: Install Pester
+        shell: pwsh
+        run: Install-Module Pester -MinimumVersion 5.5 -Scope CurrentUser -Force -SkipPublisherCheck
+
+      - name: Start sshd
+        shell: pwsh
+        run: zmx/test/windows/setup-sshd.ps1
+
+      - name: Suite, three passes
+        shell: pwsh
+        env:
+          ZMX_TEST_SSH_DEFAULT_SHELL: '1'
+        run: |
+          $arch = if ($env:RUNNER_ARCH -eq 'ARM64') { 'arm64' } else { 'amd64' }
+          $agmux = (Resolve-Path "win/windows-$arch/agmux.exe").Path
+          New-Item -ItemType Directory -Force results | Out-Null
+          foreach ($rep in 1..3) {
+            $env:ZMX_TEST_ARTIFACTS = Join-Path (Resolve-Path results) "artifacts-$rep"
+            pwsh -NoProfile -File zmx/test/windows/run.ps1 -Shell ${{ matrix.shell }} -Zmx $agmux -DaemonName agmux.exe `
+              -ResultPath (Join-Path (Resolve-Path results) "pester-$rep.xml")
+            "pass $rep`: exit $LASTEXITCODE"
+          }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: repro-${{ matrix.label }}-${{ matrix.os }}-${{ matrix.shell }}
+          path: results
+          if-no-files-found: ignore
+
+  report:
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: repro-*
+          path: r
+      - name: Failures per commit
+        shell: python
+        run: |
+          import collections, glob, os, re, xml.etree.ElementTree as ET
+          runs, fails = collections.Counter(), collections.Counter()
+          tests = collections.defaultdict(collections.Counter)
+          for path in glob.glob('r/repro-*/pester-*.xml'):
+              job = path.split('/')[1][len('repro-'):]
+              label = job.split('-')[0]
+              runs[label] += 1
+              for el in ET.parse(path).iter():
+                  failed = el.get('result') == 'Failure' or el.get('success') == 'False' or el.find('failure') is not None
+                  if el.tag in ('test-case', 'testcase') and failed:
+                      fails[label] += 1
+                      tests[label][(job, el.get('name') or el.get('description'))] += 1
+          out = ['| commit | suite passes | failed tests |', '|---|---|---|']
+          out += [f'| {l} | {runs[l]} | {fails[l]} |' for l in ('main', 'pre37', 'pr39', 'exp')]
+          for l in ('main', 'pre37', 'pr39', 'exp'):
+              out += ['', f'### {l}', '']
+              out += [f'- {n}× `{j}`: {t}' for (j, t), n in sorted(tests[l].items())] or ['- none']
+          text = '\n'.join(out) + '\n'
+          print(text)
+          open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write(text)
