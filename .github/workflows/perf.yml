@@ -46,7 +46,19 @@ jobs:
         with:
           version: 0.17.1
 
+      # the reference zmx is rebuilt only when zmx-win's windows branch moves
+      - id: zmxrev
+        shell: bash
+        run: echo "sha=$(git -C zmx rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - id: zmxcache
+        uses: actions/cache@v4
+        with:
+          path: zmx/zig-out
+          key: zmx-releasesafe-${{ runner.os }}-${{ runner.arch }}-${{ steps.zmxrev.outputs.sha }}
+
       - name: Build zmx
+        if: steps.zmxcache.outputs.cache-hit != 'true'
         working-directory: zmx
         run: zig build -Doptimize=ReleaseSafe
 

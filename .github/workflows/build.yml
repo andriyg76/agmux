@@ -30,6 +30,13 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
+      # libghostty-vt: built from source on Linux (minutes), downloaded on macOS and for Windows; the fetch script
+      # checks every download's sha256, and its hash keys the cache
+      - uses: actions/cache@v4
+        with:
+          path: deps
+          key: ghostty-vt-${{ matrix.runner }}-${{ hashFiles('scripts/fetch-ghostty-vt.sh') }}
+
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod

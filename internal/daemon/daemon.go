@@ -128,6 +128,7 @@ func (d *Daemon) becomeActive() error {
 			d.mu.Lock()
 			d.lock, d.role = lock, gen.Active
 			d.mu.Unlock()
+			go d.claimSuccession()
 			return d.writeMeta()
 		}
 		if !errors.Is(err, gen.ErrHeld) {
@@ -186,6 +187,29 @@ func (d *Daemon) demote(req gen.Request) gen.Reply {
 	_ = d.writeMeta()
 	log.Printf("generation %d retired for %d (version %s), %d sessions left", d.pid, req.SuccessorPID, req.SuccessorVersion, n)
 	d.signal()
+	return gen.Reply{OK: true}
+}
+
+// claimSuccession names this generation the successor of those it replaced: several successors can demote one
+// generation at once, and the lock it releases goes to any of them, not to the first that asked.
+func (d *Daemon) claimSuccession() {
+	for _, g := range gen.List(d.dir) {
+		if g.Meta.PID != d.pid && g.Meta.Successor != d.pid &&
+			(g.Meta.Role == gen.Retired.String() || g.Meta.Role == gen.Draining.String()) {
+			_, _ = gen.Call(g.Ctl, gen.Request{Op: "successor", SuccessorPID: d.pid}, time.Second)
+		}
+	}
+}
+
+func (d *Daemon) succeededBy(req gen.Request) gen.Reply {
+	d.mu.Lock()
+	if d.role != gen.Draining && d.role != gen.Retired {
+		d.mu.Unlock()
+		return gen.Reply{Error: "not retiring"}
+	}
+	d.successor = req.SuccessorPID
+	d.mu.Unlock()
+	_ = d.writeMeta()
 	return gen.Reply{OK: true}
 }
 
@@ -254,6 +278,8 @@ func (d *Daemon) do(req gen.Request) gen.Reply {
 		return d.create(req)
 	case "demote":
 		return d.demote(req)
+	case "successor":
+		return d.succeededBy(req)
 	}
 	return gen.Reply{Error: fmt.Sprintf("unknown op %q", req.Op)}
 }

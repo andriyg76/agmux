@@ -1,8 +1,9 @@
 name: release
 
 # Run by hand with a release kind; scripts/release-version.sh owns the numbering, as agterm-win's release-version.ps1:
-#   major | minor | incremental  a release from main (version/v<major>.<minor> takes only incremental), notes from
-#                                docs/release-notes/next.md, filed as v<version>.md once published
+#   major | minor | incremental  a release from main (version/v<major>.<minor> takes only incremental); its notes are
+#                                docs/release-notes/next.md, kept between releases (scripts/release-notes.sh --draft
+#                                starts one), which becomes the GitHub notes, goes into CHANGELOG.md and is deleted
 #   pre                          an intermediate build from any branch, <next patch>-pre<N>, a pre-release that never
 #                                takes Latest, as agterm-win's server-release.yml publishes agterm-server's
 # The API gate (api.yml) runs on the release commit first. Each target builds natively, Windows cross-builds with
@@ -46,7 +47,7 @@ jobs:
           [[ "$GITHUB_REF" == refs/heads/* ]] || { echo "run on a branch, not $GITHUB_REF" >&2; exit 1; }
           scripts/release-version.sh "$KIND" "$BRANCH" | tee -a "$GITHUB_OUTPUT" > next.env
           . ./next.env
-          [[ $KIND == pre ]] || scripts/release-notes.sh "$version" --check
+          [[ $KIND == pre ]] || scripts/release-notes.sh --check
           # a new line's release commit carries its major.minor.0, so unreleased builds after it show the new line
           if [[ $new_line == true ]]; then
             echo "${version%.*}.0" > VERSION
@@ -86,6 +87,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.version.outputs.sha }}
+
+      # libghostty-vt: built from source on Linux (minutes), downloaded on macOS and for Windows; the fetch script
+      # checks every download's sha256, and its hash keys the cache
+      - uses: actions/cache@v4
+        with:
+          path: deps
+          key: ghostty-vt-${{ matrix.runner }}-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('scripts/fetch-ghostty-vt.sh') }}
 
       - uses: actions/setup-go@v5
         with:
@@ -177,19 +185,15 @@ jobs:
           latest=--latest; [[ $LATEST == true ]] || latest=--latest=false
           gh release create "v$VERSION" --target "$SHA" $latest "${assets[@]/#/publish/}" publish/agmux.sha256 \
             --title "agmux $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
-          # the notes written as next.md become this release's numbered file, as release-notes.sh published them
+          # next.md, now these notes, goes into CHANGELOG.md and is deleted; the next release starts a new one
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git fetch origin "$BRANCH"
           git switch -C file-notes "origin/$BRANCH"
-          next=docs/release-notes/next.md named=docs/release-notes/v$VERSION.md
-          if [[ -f $next && ! -f $named ]]; then
-            { printf 'agmux %s\n\n' "$VERSION"; cat "$next"; } > "$named"
-            git rm -q "$next"
-            git add "$named"
-            git commit -m "File the release notes of agmux $VERSION"
-            git push origin "HEAD:$BRANCH"
-          fi
+          scripts/release-notes.sh --file "$VERSION"
+          git add -A CHANGELOG.md docs/release-notes
+          git commit -m "File the release notes of agmux $VERSION in CHANGELOG.md"
+          git push origin "HEAD:$BRANCH"
           # a minor or major supersedes the previous line; its maintenance branch starts at that line's last release
           if [[ $KIND != incremental && $BASE != none ]]; then
             branch=version/v$BASE_LINE

@@ -286,14 +286,15 @@ func concurrent(dir, vOld, vNew string) {
 			nerr++
 		}
 	}
-	// the losing successors exit once they see the winner active; on a slow host some are still starting here
+	// the losing successors exit once they see the winner active; on a slow host some are still starting here. Only
+	// the control sockets show a starting generation: it writes no gen-*.json before it holds the lock.
 	t := time.Now()
-	settled := eventually(10*time.Second, func() bool { return len(byRole(gens(dir), "starting")) == 0 })
-	gs := live(dir)
+	var gs []genInfo
+	settled := eventually(10*time.Second, func() bool { gs = live(dir); return len(byRole(gs, "starting")) == 0 })
 	act, ret := byRole(gs, "active"), byRole(gs, "retired")
 	check(fmt.Sprintf("%d newer clients at once: one successor wins, every create lands, the losers exit", n),
 		nerr == 0 && settled && len(gs) == 2 && len(act) == 1 && act[0].Version == vNew && act[0].Sessions == n &&
-			len(ret) == 1 && ret[0].Version == vOld && ret[0].Sessions == 1,
+			len(ret) == 1 && ret[0].Version == vOld && ret[0].Sessions == 1 && ret[0].Successor == act[0].PID,
 		fmt.Sprintf("%d failed; losers gone after %v; %s", nerr, time.Since(t).Round(10*time.Millisecond), describe(gs)))
 	killAll(dir)
 }

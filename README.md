@@ -46,11 +46,13 @@ Linux, macOS, and Windows (ConPTY, amd64 and arm64). See the design's stage sect
 
 ## CI
 
-- `api.yml`, the API gate, on every push and pull request: zmx-win's own suite (bats; Pester on Windows) and
+- `api.yml`, the API gate: zmx-win's own suite (bats; Pester on Windows) and
   agterm's `check.py` against real zmx and against agmux, on Linux x86_64/aarch64, macOS arm64 and Windows
   x64/arm64. agmux runs as `zmx` behind `cmd/zmxshim`, so the real zmx client drives agmux daemons.
   `scripts/suite-summary.py` fails the job on any test zmx passes and agmux does not. `cmd/genscheck` checks the
   generation rules. `scripts/blackbox.sh ZMX AGMUX ZMX_TESTS RESULTS [CHECK_PY]` runs the Linux and macOS side locally.
+- Runs on pushes and pull requests to `main`, and by hand. Dependencies are cached: Go modules, zig,
+  libghostty-vt (`deps/`, keyed by `scripts/fetch-ghostty-vt.sh`) and the reference zmx (keyed by zmx-win's commit).
 - `perf.yml`, weekly and by hand: `cmd/zmxbench` against zmx, not gated. The plan: [docs/perf-plan.md](docs/perf-plan.md).
 
 ## Releases
@@ -59,8 +61,10 @@ As agterm-win's: run `release.yml` by hand on a branch with a kind.
 
 - `incremental`, `minor` or `major` from `main` (a `version/v<major>.<minor>` branch takes only `incremental`).
   `VERSION` holds the line as `<major>.<minor>.0`, so a line's first release is `.1`; a minor or major rewrites
-  it and opens `version/v<old line>` at the old line's last release. The notes are `docs/release-notes/next.md`,
-  required before the run and filed as `v<version>.md` after it. `scripts/release-version.sh` owns the rules.
+  it and opens `version/v<old line>` at the old line's last release. `scripts/release-version.sh` owns the rules.
+- Notes: `docs/release-notes/next.md`, kept between releases and committed before the run
+  (`scripts/release-notes.sh --draft` starts it from the commits since the last release). The release publishes it
+  as the GitHub notes, adds it to `CHANGELOG.md`, the release history, and deletes it.
 - `pre` from any branch: `<next patch>-pre<N>`, a pre-release that never takes Latest.
 
 The API gate runs on the release commit first. The release carries `agmux-<version>-<os>-<arch>` archives for
