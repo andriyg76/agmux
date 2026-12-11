@@ -180,7 +180,7 @@ jobs:
           ---
 
           Binaries for macOS arm64 (14 or later), Linux x86_64 and aarch64 (glibc 2.35 or later), and Windows x64 and
-          arm64. Each archive holds `agmux`; agterm and agterm-win install it under the name `zmx`. Unsigned.
+          arm64. Each archive holds `agmux`; agterm and agterm-win call it in place of `zmx`. Unsigned.
           EOF
           latest=--latest; [[ $LATEST == true ]] || latest=--latest=false
           gh release create "v$VERSION" --target "$SHA" $latest "${assets[@]/#/publish/}" publish/agmux.sha256 \

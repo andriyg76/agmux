@@ -6,16 +6,17 @@ instead of handing sessions over. Design: [docs/agmux-design.md](docs/agmux-desi
 ## Goal
 
 A drop-in backend for [agterm](https://github.com/umputun/agterm) and
-[agterm-win](https://github.com/andriyg76/agterm-win), installed there under the name `zmx`. To be that, agmux keeps
-API compatibility with agterm's patched zmx:
+[agterm-win](https://github.com/andriyg76/agterm-win). The binary keeps its name, `agmux`; agterm calls it where it
+called `zmx`, with the same arguments. So agmux keeps API compatibility with agterm's patched zmx:
 
 - the binary IPC protocol (1.0+ framing, every tag and payload);
 - the endpoints: session sockets in `ZMX_DIR` and the environment (`ZMX_SESSION`, `ZMX_EXIT_FILE`,
   `ZMX_HOLD_UNTIL_ATTACH`, `ZMX_MANAGED`);
-- the CLI: commands, arguments, output and exit codes.
+- the CLI agterm uses: commands, arguments, output and exit codes, agterm's own additions included (`attach
+  --detached`, `screen`, `type`). An option agterm uses stays even where upstream zmx dropped or never had it.
 
-The daemon side is there: zmx's own suites pass with agmux daemons and the real zmx client. The CLI is not yet:
-agmux has `list`, `attach`, `new` and `kill`, and the suites reach the rest through `cmd/zmxshim` and a real zmx.
+The daemon side is there: zmx's own suites pass with agmux daemons and the real zmx client. The CLI is not yet
+([#13](https://github.com/andriyg76/agmux/issues/13)).
 
 agmux is a rewrite, not a fork: it shares no code with zmx. Its specification is two inputs:
 
@@ -70,7 +71,7 @@ As agterm-win's: run `release.yml` by hand on a branch with a kind.
 The API gate runs on the release commit first. The release carries `agmux-<version>-<os>-<arch>` archives for
 `linux-x86_64`, `linux-aarch64`, `macos-aarch64` (`.tar.gz`), `windows-x86_64` and `windows-aarch64` (`.zip`),
 and `agmux.sha256`. Each archive holds `agmux`, `LICENSE`, `README.md` and `licenses/libghostty-vt/`
-(`scripts/package.sh`), as agterm-server's does; agterm and agterm-win install the binary as `zmx`.
+(`scripts/package.sh`), as agterm-server's does; agterm and agterm-win call it in place of `zmx`.
 
 A Windows build from Linux:
 
