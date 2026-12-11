@@ -32,7 +32,7 @@ type client struct {
 	spare      []*frame     // the writer's previous batch, reused as the next queue
 	bigAt      time.Time    // the last batch longer than queueSmall
 	shrink     *time.Timer  // armed while the queue's capacity is over queueSmall
-	queued     int          // bytes in queue
+	queued     int          // bytes of program output in queue, what lagging is judged by
 	closed     bool         // no more frames: the writer ends the connection once the queue is out
 	pending    atomic.Int64 // frames queued and not yet written
 	writerDone chan struct{}
@@ -56,8 +56,9 @@ func newClient(conn net.Conn) *client {
 	return c
 }
 
-// enqueue takes a reference of its own to f.
-func (c *client) enqueue(f *frame) {
+// enqueue takes a reference of its own to f. Only program output counts toward the backlog: a reply or a
+// redraw is what the client asked for, and a large redraw must not set it lagging again at once.
+func (c *client) enqueue(f *frame, output bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
@@ -65,7 +66,9 @@ func (c *client) enqueue(f *frame) {
 	}
 	f.retain()
 	c.queue = append(c.queue, f)
-	c.queued += len(f.b)
+	if output {
+		c.queued += f.size()
+	}
 	c.pending.Add(1)
 	c.ready.Signal()
 }
@@ -99,6 +102,12 @@ func (c *client) shrinkQueue() {
 		return
 	}
 	c.shrink = nil
+}
+
+func (c *client) empty() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.queue) == 0
 }
 
 func (c *client) close() {
@@ -175,7 +184,7 @@ func releaseAll(fs []*frame) {
 
 func (s *Session) send(c *client, tag wire.Tag, p []byte) {
 	f := newFrame(tag, p)
-	c.enqueue(f)
+	c.enqueue(f, false)
 	f.release()
 }
 
@@ -201,8 +210,8 @@ func (s *Session) output(c *client, f *frame) {
 	if c.terminal {
 		limit = terminalBacklog
 	}
-	if c.backlog()+len(f.b) <= limit {
-		c.enqueue(f)
+	if c.backlog()+f.size() <= limit {
+		c.enqueue(f, true)
 		return
 	}
 	if !c.terminal {
@@ -216,7 +225,7 @@ func (s *Session) output(c *client, f *frame) {
 
 // drained runs on c's writer: a lagging client that has read its queue asks the loop for a redraw, once.
 func (s *Session) drained(c *client) {
-	if c.backlog() == 0 && !c.catchUpSent.Swap(true) {
+	if c.empty() && !c.catchUpSent.Swap(true) {
 		s.post(event{kind: evCatchUp, client: c})
 	}
 }

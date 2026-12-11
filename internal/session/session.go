@@ -21,9 +21,7 @@ import (
 )
 
 const (
-	readSmall   = 4 << 10
-	readLarge   = 32 << 10
-	shrinkAfter = 30 * time.Second // a buffer that grew for a burst goes back once this long passes without one
+	shrinkAfter = 30 * time.Second // a client queue that grew for a burst goes back once this long passes without one
 	exitDrain   = 2 * time.Second  // bounds delivering what clients have not read after the program exited (0007)
 	ptyWriteMax = 256 << 10        // zmx's PTY_WRITE_BUF_MAX: a Type that does not fit is rejected
 )
@@ -157,29 +155,22 @@ func (s *Session) post(ev event) bool {
 	}
 }
 
-// readPty copies each read into a pooled frame of its size: a program writing line by line makes thousands of
-// small reads a second, and a fresh buffer per read was most of the daemon's CPU, in the garbage collector.
-// The read buffer grows when a read fills it and shrinks once no read has needed it for shrinkAfter; a blocked
-// read cannot swap it, so a session that went quiet keeps its size until it next writes.
+// readPty reads into a pooled frame, after room for its header, and hands that frame to every client: a program
+// writing line by line makes thousands of small reads a second, and a fresh buffer per read was most of the
+// daemon's CPU, in the garbage collector.
 func (s *Session) readPty() {
-	buf := make([]byte, readSmall)
-	var bigAt time.Time
 	for {
-		n, err := s.pty.Read(buf)
+		f := allocFrame(smallFrame)
+		n, err := s.pty.Read(f.b[wire.HeaderLen:])
 		if n > 0 {
-			f := newFrame(wire.TagOutput, buf[:n])
+			f.b = f.b[:wire.HeaderLen+n]
+			wire.PutHeader(f.b, wire.TagOutput, n)
 			if !s.post(event{kind: evPty, out: f, data: f.b[wire.HeaderLen:]}) {
 				f.release()
 				return
 			}
-		}
-		switch {
-		case n == len(buf) && len(buf) == readSmall:
-			buf, bigAt = make([]byte, readLarge), time.Now()
-		case n > readSmall:
-			bigAt = time.Now()
-		case len(buf) == readLarge && time.Since(bigAt) >= shrinkAfter:
-			buf = make([]byte, readSmall)
+		} else {
+			f.release()
 		}
 		if err != nil {
 			s.post(event{kind: evPtyEOF})

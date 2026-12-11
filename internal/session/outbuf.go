@@ -1,8 +1,6 @@
 package session
 
 import (
-	"math/bits"
-	"sort"
 	"sync"
 	"sync/atomic"
 
@@ -11,25 +9,27 @@ import (
 
 // A frame is built once and shared by every client it goes to; the last writer done with it returns it to the
 // pool of its size class. A pool gives memory back only when half its frames sit free, a quarter of the pool at a
-// time and never below its floor, so a burst of output does not leave the daemon reallocating as it ends; the
-// huge pool frees its largest first.
+// time and never below its floor, so a burst of output does not leave the daemon reallocating as it ends.
+// A small frame holds a whole pty read, which is read into it in place. A frame past the huge size (a long
+// history or capture) is allocated alone and left to the collector.
 const (
-	smallFrame = 4 << 10
-	largeFrame = 64 << 10
-	hugeFloor  = 3
+	ptyRead    = 32 << 10
+	smallFrame = wire.HeaderLen + ptyRead
+	largeFrame = 1 << 20
+	hugeFrame  = 10 << 20
 )
 
 var framePools = [3]*framePool{
 	{size: smallFrame, floor: 12, class: 0},
 	{size: largeFrame, floor: 12, class: 1},
-	{floor: hugeFloor, class: 2}, // huge: replay, history, capture; sized per frame
+	{size: hugeFrame, floor: 3, class: 2},
 }
 
 type framePool struct {
 	mu    sync.Mutex
-	free  []*frame // huge: ascending capacity
-	total int      // frames of this pool, in use or free
-	size  int      // 0 for huge
+	free  []*frame
+	total int // frames of this pool, in use or free
+	size  int
 	floor int
 	class int8
 }
@@ -37,75 +37,70 @@ type framePool struct {
 type frame struct {
 	b     []byte
 	refs  atomic.Int32
-	class int8
+	class int8 // index in framePools, -1 for an oversized frame
 }
 
-func (p *framePool) get(n int) *frame {
+func (p *framePool) get() *frame {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.size > 0 {
-		if k := len(p.free); k > 0 {
-			f := p.free[k-1]
-			p.free[k-1] = nil
-			p.free = p.free[:k-1]
-			return f
-		}
-		p.total++
-		return &frame{b: make([]byte, p.size), class: p.class}
-	}
-	if i := sort.Search(len(p.free), func(i int) bool { return cap(p.free[i].b) >= n }); i < len(p.free) {
-		f := p.free[i]
-		p.free = append(p.free[:i], p.free[i+1:]...)
+	if k := len(p.free); k > 0 {
+		f := p.free[k-1]
+		p.free[k-1] = nil
+		p.free = p.free[:k-1]
 		return f
 	}
 	p.total++
-	return &frame{b: make([]byte, 1<<bits.Len(uint(n-1))), class: p.class}
+	return &frame{b: make([]byte, p.size), class: p.class}
 }
 
 func (p *framePool) put(f *frame) {
 	f.b = f.b[:cap(f.b)]
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.size > 0 {
-		p.free = append(p.free, f)
-	} else {
-		i := sort.Search(len(p.free), func(i int) bool { return cap(p.free[i].b) >= cap(f.b) })
-		p.free = append(p.free, nil)
-		copy(p.free[i+1:], p.free[i:])
-		p.free[i] = f
-	}
+	p.free = append(p.free, f)
 	if 2*len(p.free) < p.total || p.total <= p.floor {
 		return
 	}
 	k := min(max(p.total/4, 1), p.total-p.floor)
-	keep := len(p.free) - k // the largest go first: the tail, for huge
+	keep := len(p.free) - k
 	clear(p.free[keep:])
 	p.free = p.free[:keep]
 	p.total -= k
 }
 
-// newFrame is a frame with p as its payload, held once by the caller.
-func newFrame(tag wire.Tag, p []byte) *frame {
-	n := wire.HeaderLen + len(p)
-	pool := framePools[2]
+// allocFrame is a frame for n bytes, header included, held once by the caller.
+func allocFrame(n int) *frame {
+	var f *frame
 	switch {
 	case n <= smallFrame:
-		pool = framePools[0]
+		f = framePools[0].get()
 	case n <= largeFrame:
-		pool = framePools[1]
+		f = framePools[1].get()
+	case n <= hugeFrame:
+		f = framePools[2].get()
+	default:
+		f = &frame{b: make([]byte, n), class: -1}
 	}
-	f := pool.get(n)
 	f.b = f.b[:n]
-	wire.PutHeader(f.b, tag, len(p))
-	copy(f.b[wire.HeaderLen:], p)
 	f.refs.Store(1)
 	return f
 }
 
+// newFrame is a frame with p as its payload, held once by the caller.
+func newFrame(tag wire.Tag, p []byte) *frame {
+	f := allocFrame(wire.HeaderLen + len(p))
+	wire.PutHeader(f.b, tag, len(p))
+	copy(f.b[wire.HeaderLen:], p)
+	return f
+}
+
+// size is what f keeps allocated, which a client's backlog is counted in: a short read still holds a small frame.
+func (f *frame) size() int { return cap(f.b) }
+
 func (f *frame) retain() { f.refs.Add(1) }
 
 func (f *frame) release() {
-	if f.refs.Add(-1) == 0 {
+	if f.refs.Add(-1) == 0 && f.class >= 0 {
 		framePools[f.class].put(f)
 	}
 }
