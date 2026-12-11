@@ -72,18 +72,22 @@ jobs:
       # the reference zmx is rebuilt only when zmx-win's windows branch moves
       - id: zmxrev
         shell: bash
-        run: echo "sha=$(git -C zmx rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        # zig builds for the runner's own CPU, so a cached zmx is reused only on the same CPU model
+        run: |
+          echo "sha=$(git -C zmx rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          cpu=$(grep -m1 'model name' /proc/cpuinfo 2>/dev/null || sysctl -n machdep.cpu.brand_string 2>/dev/null || echo "$PROCESSOR_IDENTIFIER")
+          echo "cpu=$(printf %s "$cpu" | cksum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - id: zmxcache
         uses: actions/cache@v4
         with:
           path: zmx/zig-out
-          key: zmx-debug-baseline-${{ runner.os }}-${{ runner.arch }}-${{ steps.zmxrev.outputs.sha }}
+          key: zmx-debug-${{ runner.os }}-${{ runner.arch }}-${{ steps.zmxrev.outputs.cpu }}-${{ steps.zmxrev.outputs.sha }}
 
       - name: Build zmx
         if: steps.zmxcache.outputs.cache-hit != 'true'
         working-directory: zmx
-        run: zig build -Dcpu=baseline # the cached binary must run on any runner of this arch
+        run: zig build
 
       - uses: actions/download-artifact@v4
         with:
@@ -160,18 +164,22 @@ jobs:
       # the reference zmx is rebuilt only when zmx-win's windows branch moves
       - id: zmxrev
         shell: bash
-        run: echo "sha=$(git -C zmx rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        # zig builds for the runner's own CPU, so a cached zmx is reused only on the same CPU model
+        run: |
+          echo "sha=$(git -C zmx rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          cpu=$(grep -m1 'model name' /proc/cpuinfo 2>/dev/null || sysctl -n machdep.cpu.brand_string 2>/dev/null || echo "$PROCESSOR_IDENTIFIER")
+          echo "cpu=$(printf %s "$cpu" | cksum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - id: zmxcache
         uses: actions/cache@v4
         with:
           path: zmx/zig-out
-          key: zmx-debug-baseline-${{ runner.os }}-${{ runner.arch }}-${{ steps.zmxrev.outputs.sha }}
+          key: zmx-debug-${{ runner.os }}-${{ runner.arch }}-${{ steps.zmxrev.outputs.cpu }}-${{ steps.zmxrev.outputs.sha }}
 
       - name: Build zmx
         if: steps.zmxcache.outputs.cache-hit != 'true'
         working-directory: zmx
-        run: zig build -Dcpu=baseline # the cached binary must run on any runner of this arch
+        run: zig build
 
       - uses: actions/download-artifact@v4
         with:
