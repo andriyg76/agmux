@@ -7,11 +7,11 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/andriyg76/zmx-win/internal/client"
-	"github.com/andriyg76/zmx-win/internal/daemon"
-	"github.com/andriyg76/zmx-win/internal/gen"
-	"github.com/andriyg76/zmx-win/internal/ptyhost"
-	"github.com/andriyg76/zmx-win/internal/vt"
+	"github.com/andriyg76/agmux/internal/client"
+	"github.com/andriyg76/agmux/internal/daemon"
+	"github.com/andriyg76/agmux/internal/gen"
+	"github.com/andriyg76/agmux/internal/ptyhost"
+	"github.com/andriyg76/agmux/internal/vt"
 )
 
 const usage = `usage: agmux <command>

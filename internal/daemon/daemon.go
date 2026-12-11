@@ -18,10 +18,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/andriyg76/zmx-win/internal/gen"
-	"github.com/andriyg76/zmx-win/internal/listen"
-	"github.com/andriyg76/zmx-win/internal/ptyhost"
-	"github.com/andriyg76/zmx-win/internal/session"
+	"github.com/andriyg76/agmux/internal/gen"
+	"github.com/andriyg76/agmux/internal/listen"
+	"github.com/andriyg76/agmux/internal/ptyhost"
+	"github.com/andriyg76/agmux/internal/session"
 )
 
 const (

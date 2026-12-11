@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/andriyg76/zmx-win/internal/wire"
+	"github.com/andriyg76/agmux/internal/wire"
 	"golang.org/x/sys/unix"
 )
 

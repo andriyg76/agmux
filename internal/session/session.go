@@ -15,10 +15,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/andriyg76/zmx-win/internal/listen"
-	"github.com/andriyg76/zmx-win/internal/ptyhost"
-	"github.com/andriyg76/zmx-win/internal/vt"
-	"github.com/andriyg76/zmx-win/internal/wire"
+	"github.com/andriyg76/agmux/internal/listen"
+	"github.com/andriyg76/agmux/internal/ptyhost"
+	"github.com/andriyg76/agmux/internal/vt"
+	"github.com/andriyg76/agmux/internal/wire"
 )
 
 const (

@@ -8,7 +8,7 @@ import (
 	"os"
 	"sync"
 
-	"github.com/andriyg76/zmx-win/internal/wire"
+	"github.com/andriyg76/agmux/internal/wire"
 )
 
 const (

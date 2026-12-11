@@ -2,7 +2,7 @@
 
 A Go session multiplexer, wire-compatible with agterm's patched zmx (1.0+ framing), whose daemons survive an
 upgrade as retired generations instead of handing sessions over.
-Experiment; this branch shares no history with zmx-win. Design: [docs/agmux-design.md](docs/agmux-design.md).
+Split out of [andriyg76/zmx-win](https://github.com/andriyg76/zmx-win) (branch `agmux`, issue [#19](https://github.com/andriyg76/zmx-win/issues/19)), history kept. Design: [docs/agmux-design.md](docs/agmux-design.md).
 
 ```
 scripts/fetch-ghostty-vt.sh                                 # once: libghostty-vt into deps/ (Linux)

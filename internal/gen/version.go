@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Version is this binary's, set at build time: -ldflags "-X github.com/andriyg76/zmx-win/internal/gen.Version=1.2.3".
+// Version is this binary's, set at build time: -ldflags "-X github.com/andriyg76/agmux/internal/gen.Version=1.2.3".
 var Version = "0.0.0-dev"
 
 // Compare orders versions as dotted numbers, a pre-release ("1.2.0-rc1", "0.0.0-dev") below its release. Only a

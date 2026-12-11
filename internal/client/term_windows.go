@@ -6,7 +6,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/andriyg76/zmx-win/internal/wire"
+	"github.com/andriyg76/agmux/internal/wire"
 	"golang.org/x/sys/windows"
 )
 

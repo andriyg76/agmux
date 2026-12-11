@@ -3,7 +3,7 @@ package session
 import (
 	"sync"
 
-	"github.com/andriyg76/zmx-win/internal/ptyhost"
+	"github.com/andriyg76/agmux/internal/ptyhost"
 )
 
 // ptyInput writes to the pty off the session loop. A program that stops reading its input while its output

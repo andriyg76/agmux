@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/andriyg76/zmx-win/internal/gen"
-	"github.com/andriyg76/zmx-win/internal/wire"
+	"github.com/andriyg76/agmux/internal/gen"
+	"github.com/andriyg76/agmux/internal/wire"
 )
 
 // spawnWait bounds a spawned daemon's way to Active, a demote of the older generation included.

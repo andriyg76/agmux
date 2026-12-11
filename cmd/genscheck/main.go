@@ -21,7 +21,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/andriyg76/zmx-win/internal/gen"
+	"github.com/andriyg76/agmux/internal/gen"
 )
 
 var (

@@ -1,6 +1,6 @@
 name: agmux
 
-# The same two checks on Linux and Windows, each run once against zmx-win's own zmx (the reference) and once against
+# The same two checks on Linux and Windows, each run once against zmx-win's own zmx (andriyg76/zmx-win, branch windows) (the reference) and once against
 # agmux daemons, which run as zmx behind cmd/zmxshim (shim/zmx = shim, shim/real/zmx = zmx, shim/agmux/zmx = agmux):
 #   test   zmx-win's own suite (bats in test/, Pester in test/windows), summarized by scripts/suite-summary.py
 #   bench  cmd/zmxbench, N sessions on zmx daemons against the same N on agmux
@@ -8,7 +8,7 @@ name: agmux
 # The report job puts every summary in one page.
 on:
   push:
-    branches: [agmux]
+    branches: [main]
     paths-ignore: ['docs/**', '**.md']
   workflow_dispatch:
 
@@ -43,7 +43,7 @@ jobs:
           CGO_ENABLED=1 go build -tags ghosttyvt -o $out/agmux ./cmd/agmux
           for c in zmxshim benchgen zmxbench genscheck; do go build -o $out/$c ./cmd/$c; done
           for v in old:0.1.0 new:0.2.0; do
-            CGO_ENABLED=1 go build -tags ghosttyvt -ldflags "-X github.com/andriyg76/zmx-win/internal/gen.Version=${v#*:}" \
+            CGO_ENABLED=1 go build -tags ghosttyvt -ldflags "-X github.com/andriyg76/agmux/internal/gen.Version=${v#*:}" \
               -o $out/gens/${v%:*}/agmux ./cmd/agmux
           done
           $out/agmux version
@@ -60,7 +60,7 @@ jobs:
               go build -tags ghosttyvt -o $out/agmux.exe ./cmd/agmux
             for v in old:0.1.0 new:0.2.0; do
               GOOS=windows GOARCH=$arch CGO_ENABLED=1 CC="zig cc -target $zarch-windows-gnu" go build -tags ghosttyvt \
-                -ldflags "-X github.com/andriyg76/zmx-win/internal/gen.Version=${v#*:}" -o $out/gens/${v%:*}/agmux.exe ./cmd/agmux
+                -ldflags "-X github.com/andriyg76/agmux/internal/gen.Version=${v#*:}" -o $out/gens/${v%:*}/agmux.exe ./cmd/agmux
             done
             for c in zmxshim benchgen zmxbench genscheck; do GOOS=windows GOARCH=$arch go build -o $out/$c.exe ./cmd/$c; done
           done
@@ -86,6 +86,7 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
+          repository: andriyg76/zmx-win
           ref: windows
           path: zmx
 
@@ -152,6 +153,7 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
+          repository: andriyg76/zmx-win
           ref: windows
           path: zmx
 
@@ -248,6 +250,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          repository: andriyg76/zmx-win
           ref: windows
           path: zmx
 

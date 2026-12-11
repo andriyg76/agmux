@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # blackbox.sh: zmx's own test suites against real zmx (the reference) and against agmux, on Linux or macOS.
 # Usage: scripts/blackbox.sh ZMX AGMUX ZMX_TESTS RESULTS [CHECK_PY]
-#   ZMX_TESTS  the test/ directory of zmx-win's windows branch (git archive origin/windows test)
+#   ZMX_TESTS  the test/ directory of andriyg76/zmx-win's windows branch (git archive of its test/)
 #   CHECK_PY   agterm's scripts/zmx-patches/check.py, optional
 # Needs bats on PATH (or BATS=...) and Go. agmux runs as zmx behind cmd/zmxshim, as on Windows. Writes
 # bats-{zmx,agmux}.xml, check-{zmx,agmux}.log and, through suite-summary.py, summary.md.

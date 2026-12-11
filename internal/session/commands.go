@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/andriyg76/zmx-win/internal/wire"
+	"github.com/andriyg76/agmux/internal/wire"
 )
 
 // The one-shot commands of zmx 1.0 (run, send, print, write, labels, env) and the cwd its list reports.
