@@ -1,105 +1,66 @@
+// agmux is a session multiplexer with zmx's command line: agterm and agterm-win call it where they called zmx.
 package main
 
 import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 	"text/tabwriter"
 
+	"github.com/andriyg76/agmux/internal/cli"
 	"github.com/andriyg76/agmux/internal/client"
 	"github.com/andriyg76/agmux/internal/daemon"
 	"github.com/andriyg76/agmux/internal/gen"
 	"github.com/andriyg76/agmux/internal/ptyhost"
-	"github.com/andriyg76/agmux/internal/vt"
 )
 
-const usage = `usage: agmux <command>
-  list | ls                 sessions in the zmx socket directory
-  attach NAME [CMD...]      attach, creating the session with CMD (default $SHELL) if none answers;
-                            Ctrl-\ detaches
+const usage = `agmux's own commands:
   new [--shell SH] NAME [CMD...]
-                            create a detached session (no-op if it answers); with no CMD, a login
+                            create a detached session (exit 1 if it answers); with no CMD, a login
                             shell: SH, else $SHELL
-  kill NAME                 end a session
-  version                   agmux version and screen backend
   gens                      daemon generations in the zmx socket directory: pid, version, role, sessions
-  daemon                    run a generation in the foreground (normally spawned by attach)
+  daemon                    run a generation in the foreground (normally spawned by a create)
 `
 
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Fprint(os.Stderr, usage)
-		os.Exit(2)
-	}
+	os.Exit(cli.Main(os.Args[1:], own))
+}
+
+// own runs agmux's commands outside zmx's set.
+func own(cmd string, args []string) (int, bool) {
 	var err error
-	switch os.Args[1] {
-	case "list", "ls":
-		err = list()
-	case "attach", "a":
-		if len(os.Args) < 3 {
-			fmt.Fprint(os.Stderr, usage)
-			os.Exit(2)
-		}
-		err = client.Attach(os.Args[2], os.Args[3:])
+	switch cmd {
 	case "new":
-		args, shell := os.Args[2:], ""
+		shell := ""
 		if len(args) > 1 && args[0] == "--shell" {
 			args, shell = args[2:], args[1]
 		}
 		if len(args) < 1 {
 			fmt.Fprint(os.Stderr, usage)
-			os.Exit(2)
+			return 2, true
 		}
 		err = client.New(args[0], args[1:], shell)
-	case "kill", "k":
-		if len(os.Args) != 3 {
-			fmt.Fprint(os.Stderr, usage)
-			os.Exit(2)
-		}
-		err = client.Kill(os.Args[2])
 	case "gens":
 		err = gens()
-	case "version":
-		fmt.Printf("agmux %s, vt %s\n", gen.Version, vt.Backend)
 	case ptyhost.GateCommand:
-		ptyhost.RunGate(os.Args[2:])
+		ptyhost.RunGate(args)
 	case "daemon":
 		err = daemon.Run(client.Dir())
 		if errors.Is(err, daemon.ErrAlreadyActive) {
 			err = nil
 		}
 	default:
-		fmt.Fprint(os.Stderr, usage)
-		os.Exit(2)
+		return 0, false
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "agmux:", err)
-		// zmx exits 1 for a session that exists; anything else gets a code of its own, so cmd/zmxshim can tell
-		// "exists, attach to it" from a create that failed
+		// cmd/zmxshim tells "exists, attach to it" (1) from a create that failed (3)
 		if errors.Is(err, client.ErrSessionExists) {
-			os.Exit(1)
+			return 1, true
 		}
-		os.Exit(3)
+		return 3, true
 	}
-}
-
-func list() error {
-	entries, err := client.List()
-	if err != nil {
-		return err
-	}
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "NAME\tPID\tCLIENTS\tCMD\tCWD")
-	for _, e := range entries {
-		if e.Err != nil {
-			fmt.Fprintf(w, "%s\t-\t-\tunreachable: %v\t\n", e.Name, e.Err)
-			continue
-		}
-		fmt.Fprintf(w, "%s\t%d\t%d\t%s\t%s\n", e.Name, e.Info.PID, e.Info.Clients,
-			strings.TrimSpace(e.Info.Cmd), e.Info.Cwd)
-	}
-	return w.Flush()
+	return 0, true
 }
 
 func gens() error {

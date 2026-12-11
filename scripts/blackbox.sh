@@ -23,4 +23,4 @@ for side in zmx agmux; do
     (cd "$out" && timeout 600 python3 -I "$check" "$bin" > "$out/check-$side.log" 2>&1)
   fi
 done
-python3 -I "$root/scripts/suite-summary.py" "$out" "$(uname -s | tr "[:upper:]" "[:lower:]")/$(uname -m): zmx \`$("$zmx" version 2>/dev/null | head -1 | tr -s ' \t' ' ')\`, agmux \`$("$agmux" version)\`"
+python3 -I "$root/scripts/suite-summary.py" "$out" "$(uname -s | tr "[:upper:]" "[:lower:]")/$(uname -m): zmx \`$("$zmx" version 2>/dev/null | head -1 | tr -s ' \t' ' ')\`, agmux \`$("$agmux" version | head -1 | tr -s ' \t' ' ')\`"

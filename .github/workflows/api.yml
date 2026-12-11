@@ -221,7 +221,7 @@ jobs:
             "$side`: exit $LASTEXITCODE"
           }
           $z = (& results/shim/real/zmx.exe version | Select-Object -First 1) -replace '\s+', ' '
-          $a = & results/shim/agmux/zmx.exe version
+          $a = (& results/shim/agmux/zmx.exe version | Select-Object -First 1) -replace '\s+', ' '
           python scripts/suite-summary.py results "${{ matrix.os }}, ${{ matrix.shell }}: zmx ``$z``, agmux ``$a``"
           $rc = $LASTEXITCODE
           Get-Content results/summary.md | Add-Content $env:GITHUB_STEP_SUMMARY

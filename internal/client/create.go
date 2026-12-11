@@ -3,7 +3,7 @@ package client
 import (
 	"errors"
 	"fmt"
-	"net"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -62,9 +62,25 @@ func ensureActive() (string, error) {
 		filepath.Join(logDir, "agmux.log"))
 }
 
-// create asks the active generation for a session; false with nil error means it exists already.
-func create(name string, argv []string, size wire.Resize) (bool, error) {
-	return createHeld(name, argv, "", size, 0)
+// Create is zmx's create: false when a daemon answers for the name. A socket whose daemon refuses is stale,
+// so it is deleted and the session created; any other failure to connect counts as a session that exists.
+func Create(name string, argv []string, shell string, hold uint32) (bool, error) {
+	exists, err := SessionExists(name)
+	if err != nil {
+		return false, err
+	}
+	if exists {
+		c, err := Dial(SocketPath(name))
+		if err == nil {
+			c.Close()
+			return false, nil
+		}
+		if !errors.Is(err, ErrRefused) {
+			return false, nil
+		}
+		CleanupStale(name)
+	}
+	return createHeld(name, argv, shell, TermSize(), hold)
 }
 
 // createHeld runs argv, or with none a login shell: shell, else $SHELL, else the platform's default.
@@ -107,43 +123,71 @@ func createHeld(name string, argv []string, shell string, size wire.Resize, hold
 	return false, fmt.Errorf("create %q: no active agmux daemon answered", name)
 }
 
-// Kill ends a session, whatever generation (or zmx daemon) owns it.
-func Kill(name string) error {
-	sesh, err := SessionName(name)
+type KillStatus int
+
+const (
+	Killed KillStatus = iota
+	CleanedStale
+)
+
+// killWait bounds the wait for a killed daemon to hang up; zmx waits without one.
+const killWait = 10 * time.Second
+
+// Kill ends a session, whatever generation (or zmx daemon) owns it, and waits for its connection to close.
+func Kill(name string, force bool) (KillStatus, error) {
+	exists, err := SessionExists(name)
 	if err != nil {
-		return err
+		return Killed, err
 	}
-	c, err := net.DialTimeout("unix", SocketPath(sesh), time.Second)
+	if !exists {
+		return Killed, ErrNotFound
+	}
+	c, err := Dial(SocketPath(name))
 	if err != nil {
-		return fmt.Errorf("session %q does not answer: %w", sesh, err)
+		if force || errors.Is(err, ErrRefused) {
+			CleanupStale(name)
+			return CleanedStale, nil
+		}
+		return Killed, ErrUnresponsive
 	}
 	defer c.Close()
-	return wire.WriteFrame(c, wire.TagKill, nil)
+	if err := c.Send(wire.TagKill, nil); err != nil {
+		return Killed, nil
+	}
+	_ = c.SetReadDeadline(time.Now().Add(killWait))
+	_, _ = io.Copy(io.Discard, c.Conn)
+	return Killed, nil
 }
 
 // ErrSessionExists is New's answer for a name a live session already holds.
 var ErrSessionExists = errors.New("session already exists")
 
-// New creates a detached session, as zmx attach --detached does.
+// New creates a detached session for `agmux new`; ZMX_HOLD_UNTIL_ATTACH applies as to attach --detached.
 func New(name string, argv []string, shell string) error {
 	name, err := SessionName(name)
 	if err != nil {
 		return err
 	}
-	if _, err := Probe(SocketPath(name)); err == nil {
-		return fmt.Errorf("%w: %s", ErrSessionExists, name)
+	hold, err := HoldFromEnv()
+	if err != nil {
+		return err
 	}
-	var hold uint32
-	if v, ok := os.LookupEnv("ZMX_HOLD_UNTIL_ATTACH"); ok {
-		n, perr := strconv.ParseUint(v, 10, 32)
-		if perr != nil || n == 0 {
-			return fmt.Errorf("invalid ZMX_HOLD_UNTIL_ATTACH %q: want whole seconds above zero", v)
-		}
-		hold = uint32(n)
-	}
-	created, err := createHeld(name, argv, shell, wire.Resize{Rows: 24, Cols: 80}, hold)
+	created, err := Create(name, argv, shell, hold)
 	if err == nil && !created {
 		err = fmt.Errorf("%w: %s", ErrSessionExists, name)
 	}
 	return err
+}
+
+// HoldFromEnv reads ZMX_HOLD_UNTIL_ATTACH: whole seconds above zero, or 0 when unset.
+func HoldFromEnv() (uint32, error) {
+	v, ok := os.LookupEnv("ZMX_HOLD_UNTIL_ATTACH")
+	if !ok {
+		return 0, nil
+	}
+	n, err := strconv.ParseUint(v, 10, 32)
+	if err != nil || n == 0 {
+		return 0, fmt.Errorf("invalid ZMX_HOLD_UNTIL_ATTACH %q: want whole seconds above zero", v)
+	}
+	return uint32(n), nil
 }

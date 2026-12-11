@@ -15,8 +15,7 @@ called `zmx`, with the same arguments. So agmux keeps API compatibility with agt
 - the CLI agterm uses: commands, arguments, output and exit codes, agterm's own additions included (`attach
   --detached`, `screen`, `type`). An option agterm uses stays even where upstream zmx dropped or never had it.
 
-The daemon side is there: zmx's own suites pass with agmux daemons and the real zmx client. The CLI is not yet
-([#13](https://github.com/andriyg76/agmux/issues/13)).
+agmux answers zmx's command line itself: the commands, arguments, output and exit codes agterm and agterm-win use.
 
 agmux is a rewrite, not a fork: it shares no code with zmx. Its specification is two inputs:
 

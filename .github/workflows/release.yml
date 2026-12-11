@@ -117,7 +117,8 @@ jobs:
           else
             scripts/fetch-ghostty-vt.sh
             CGO_ENABLED=1 go build -trimpath -tags ghosttyvt -ldflags "$flags" -o dist/agmux ./cmd/agmux
-            dist/agmux version | tee /dev/stderr | grep -q "agmux $VERSION, vt libghostty-vt"
+            dist/agmux version | tee /dev/stderr | awk -v v="$VERSION" '
+              $1 == "agmux" { ok += $2 == v } $1 == "ghostty_vt" { ok += $2 ~ /^libghostty-vt/ } END { exit ok != 2 }'
           fi
 
       - name: Package
