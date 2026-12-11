@@ -60,10 +60,16 @@ var ErrVersion = errors.New("unsupported zmx peer (pre-1.0 framing)")
 
 func AppendFrame(dst []byte, tag Tag, payload []byte) []byte {
 	var h [HeaderLen]byte
+	PutHeader(h[:], tag, len(payload))
+	return append(append(dst, h[:]...), payload...)
+}
+
+// PutHeader writes a frame header for n payload bytes into h, for a payload already in place after it.
+func PutHeader(h []byte, tag Tag, n int) {
 	h[0] = byte(tag)
 	h[1] = ProtocolVersion
-	binary.LittleEndian.PutUint32(h[4:], uint32(len(payload)))
-	return append(append(dst, h[:]...), payload...)
+	h[2], h[3] = 0, 0
+	binary.LittleEndian.PutUint32(h[4:HeaderLen], uint32(n))
 }
 
 func WriteFrame(w io.Writer, tag Tag, payload []byte) error {
@@ -73,7 +79,7 @@ func WriteFrame(w io.Writer, tag Tag, payload []byte) error {
 
 // Reader returns whole frames; a short read keeps the partial frame for the next call (patch 0011).
 // It reads into one buffer it reuses: a fresh chunk per read was most of the daemon's garbage, since every
-// `list` connects to every session (#26).
+// `list` connects to every session (#2).
 type Reader struct {
 	r   io.Reader
 	buf []byte
