@@ -160,11 +160,9 @@ func freshDir(base, name string) string {
 }
 
 func killAll(dir string) {
-	out, _ := run(dir, *newBin, "list")
-	for _, line := range strings.Split(out, "\n")[1:] {
-		if f := strings.Fields(line); len(f) > 0 {
-			run(dir, *newBin, "kill", f[0])
-		}
+	out, _ := run(dir, *newBin, "list", "--short")
+	for _, name := range strings.Fields(out) {
+		run(dir, *newBin, "kill", name)
 	}
 	eventually(10*time.Second, func() bool { return len(gens(dir)) == 0 })
 }

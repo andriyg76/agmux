@@ -42,12 +42,22 @@ func (t *term) restore() {
 	}
 }
 
-func (t *term) size() wire.Resize {
-	ws, err := unix.IoctlGetWinsize(int(os.Stdout.Fd()), unix.TIOCGWINSZ)
-	if err != nil || ws.Row == 0 || ws.Col == 0 {
-		return wire.Resize{Rows: 24, Cols: 120}
+func (t *term) size() wire.Resize { return TermSize() }
+
+// TermSize is zmx's getTerminalSize: stdout's window, else stdin's or stderr's, else /dev/tty's, else 24x120.
+func TermSize() wire.Resize {
+	for _, fd := range []int{int(os.Stdout.Fd()), int(os.Stdin.Fd()), int(os.Stderr.Fd())} {
+		if ws, err := unix.IoctlGetWinsize(fd, unix.TIOCGWINSZ); err == nil && ws.Row > 0 && ws.Col > 0 {
+			return wire.Resize{Rows: ws.Row, Cols: ws.Col, XPixel: ws.Xpixel, YPixel: ws.Ypixel}
+		}
 	}
-	return wire.Resize{Rows: ws.Row, Cols: ws.Col, XPixel: ws.Xpixel, YPixel: ws.Ypixel}
+	if f, err := os.OpenFile("/dev/tty", os.O_RDWR, 0); err == nil {
+		defer f.Close()
+		if ws, err := unix.IoctlGetWinsize(int(f.Fd()), unix.TIOCGWINSZ); err == nil && ws.Row > 0 && ws.Col > 0 {
+			return wire.Resize{Rows: ws.Row, Cols: ws.Col, XPixel: ws.Xpixel, YPixel: ws.Ypixel}
+		}
+	}
+	return wire.Resize{Rows: 24, Cols: 120}
 }
 
 func (t *term) watchResize(fn func(wire.Resize)) (stop func()) {
@@ -65,4 +75,12 @@ func (t *term) watchResize(fn func(wire.Resize)) (stop func()) {
 		}
 	}()
 	return func() { signal.Stop(ch); close(quit) }
+}
+
+var interruptSignals = []os.Signal{syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT}
+
+// StdinIsTTY says whether stdin is a terminal.
+func StdinIsTTY() bool {
+	_, err := unix.IoctlGetTermios(int(os.Stdin.Fd()), ioctlGetTermios)
+	return err == nil
 }
