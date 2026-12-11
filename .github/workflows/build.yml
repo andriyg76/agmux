@@ -1,0 +1,75 @@
+name: build
+
+# The test builds api.yml and perf.yml share: agmux (with libghostty-vt), its 0.1.0/0.2.0 generation builds and the
+# helper commands, as dist-<os>-<arch>/<os>-<arch>/ artifacts; Windows cross-builds from Linux with zig. Releases
+# build their own (release.yml).
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: commit to build
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, os: linux, arch: amd64, windows: true }
+          - { runner: ubuntu-24.04-arm, os: linux, arch: arm64, windows: false }
+          - { runner: macos-15, os: darwin, arch: arm64, windows: false }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Build for ${{ matrix.os }}
+        run: |
+          scripts/fetch-ghostty-vt.sh
+          out=dist/${{ matrix.os }}-${{ matrix.arch }}
+          CGO_ENABLED=1 go build -tags ghosttyvt -o $out/agmux ./cmd/agmux
+          for c in zmxshim benchgen zmxbench genscheck; do go build -o $out/$c ./cmd/$c; done
+          for v in old:0.1.0 new:0.2.0; do
+            CGO_ENABLED=1 go build -tags ghosttyvt -ldflags "-X github.com/andriyg76/agmux/internal/gen.Version=${v#*:}" \
+              -o $out/gens/${v%:*}/agmux ./cmd/agmux
+          done
+          $out/agmux version
+
+      # cgo cross build: libghostty-vt's windows-gnu archive links with zig's mingw toolchain
+      - name: Build for Windows
+        if: matrix.windows
+        run: |
+          for arch in amd64 arm64; do
+            scripts/fetch-ghostty-vt.sh --windows $arch
+            zarch=x86_64; [ $arch = arm64 ] && zarch=aarch64
+            out=dist/windows-$arch
+            GOOS=windows GOARCH=$arch CGO_ENABLED=1 CC="zig cc -target $zarch-windows-gnu" \
+              go build -tags ghosttyvt -o $out/agmux.exe ./cmd/agmux
+            for v in old:0.1.0 new:0.2.0; do
+              GOOS=windows GOARCH=$arch CGO_ENABLED=1 CC="zig cc -target $zarch-windows-gnu" go build -tags ghosttyvt \
+                -ldflags "-X github.com/andriyg76/agmux/internal/gen.Version=${v#*:}" -o $out/gens/${v%:*}/agmux.exe ./cmd/agmux
+            done
+            for c in zmxshim benchgen zmxbench genscheck; do GOOS=windows GOARCH=$arch go build -o $out/$c.exe ./cmd/$c; done
+          done
+
+      - run: ls -la dist/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist

@@ -44,17 +44,29 @@ agmux kill work
 Linux, macOS, and Windows (ConPTY, amd64 and arm64). See the design's stage sections.
 
 
-## Black-box parity with zmx
+## CI
 
-`.github/workflows/agmux.yml` runs the same two checks on Linux and Windows, each against zmx-win's own zmx and
-against agmux, and puts the results on one page:
+- `api.yml`, the API gate, on every push and pull request: zmx-win's own suite (bats; Pester on Windows) and
+  agterm's `check.py` against real zmx and against agmux, on Linux x86_64/aarch64, macOS arm64 and Windows
+  x64/arm64. agmux runs as `zmx` behind `cmd/zmxshim`, so the real zmx client drives agmux daemons.
+  `scripts/suite-summary.py` fails the job on any test zmx passes and agmux does not. `cmd/genscheck` checks the
+  generation rules. `scripts/blackbox.sh ZMX AGMUX ZMX_TESTS RESULTS [CHECK_PY]` runs the Linux and macOS side locally.
+- `perf.yml`, weekly and by hand: `cmd/zmxbench` against zmx, not gated. The plan: [docs/perf-plan.md](docs/perf-plan.md).
 
-- zmx-win's own suite (`test/*.bats`, `test/windows` Pester) through `cmd/zmxshim`, which stands in for zmx and has
-  agmux create every session; agmux runs as `agmux/zmx[.exe]`, so the process tree reads as zmx's.
-  `scripts/blackbox.sh ZMX AGMUX ZMX_TESTS RESULTS [CHECK_PY]` is the Linux side, runnable locally, optionally with
-  agterm's `scripts/zmx-patches/check.py`; `scripts/suite-summary.py` summarizes both OSes' JUnit the same way.
-- `cmd/zmxbench`: N sessions on zmx daemons against N on agmux, with the same phases and rows on both OSes.
-- `cmd/genscheck`: the generation rules (upgrade, demote, retire) with two agmux builds of different versions.
+## Releases
+
+As agterm-win's: run `release.yml` by hand on a branch with a kind.
+
+- `incremental`, `minor` or `major` from `main` (a `version/v<major>.<minor>` branch takes only `incremental`).
+  `VERSION` holds the line as `<major>.<minor>.0`, so a line's first release is `.1`; a minor or major rewrites
+  it and opens `version/v<old line>` at the old line's last release. The notes are `docs/release-notes/next.md`,
+  required before the run and filed as `v<version>.md` after it. `scripts/release-version.sh` owns the rules.
+- `pre` from any branch: `<next patch>-pre<N>`, a pre-release that never takes Latest.
+
+The API gate runs on the release commit first. The release carries `agmux-<version>-<os>-<arch>` archives for
+`linux-x86_64`, `linux-aarch64`, `macos-aarch64` (`.tar.gz`), `windows-x86_64` and `windows-aarch64` (`.zip`),
+and `agmux.sha256`. Each archive holds `agmux`, `LICENSE`, `README.md` and `licenses/libghostty-vt/`
+(`scripts/package.sh`), as agterm-server's does; agterm and agterm-win install the binary as `zmx`.
 
 A Windows build from Linux:
 

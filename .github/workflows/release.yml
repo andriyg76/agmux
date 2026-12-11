@@ -1,0 +1,200 @@
+name: release
+
+# Run by hand with a release kind; scripts/release-version.sh owns the numbering, as agterm-win's release-version.ps1:
+#   major | minor | incremental  a release from main (version/v<major>.<minor> takes only incremental), notes from
+#                                docs/release-notes/next.md, filed as v<version>.md once published
+#   pre                          an intermediate build from any branch, <next patch>-pre<N>, a pre-release that never
+#                                takes Latest, as agterm-win's server-release.yml publishes agterm-server's
+# The API gate (api.yml) runs on the release commit first. Each target builds natively, Windows cross-builds with
+# zig as in CI, and the release carries the archives and agmux.sha256, laid out as agterm-server's.
+on:
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: "pre for an intermediate build; version/v* branches take only incremental"
+        required: true
+        type: choice
+        options: [pre, incremental, minor, major]
+
+concurrency:
+  group: release
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+      base: ${{ steps.next.outputs.base }}
+      base_line: ${{ steps.next.outputs.base_line }}
+      latest: ${{ steps.next.outputs.latest }}
+      sha: ${{ steps.next.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - id: next
+        env:
+          KIND: ${{ inputs.kind }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/* ]] || { echo "run on a branch, not $GITHUB_REF" >&2; exit 1; }
+          scripts/release-version.sh "$KIND" "$BRANCH" | tee -a "$GITHUB_OUTPUT" > next.env
+          . ./next.env
+          [[ $KIND == pre ]] || scripts/release-notes.sh "$version" --check
+          # a new line's release commit carries its major.minor.0, so unreleased builds after it show the new line
+          if [[ $new_line == true ]]; then
+            echo "${version%.*}.0" > VERSION
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -am "VERSION ${version%.*}.0 for the $version release"
+            git push origin "HEAD:$BRANCH"
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "releasing $version ($KIND after $base) from $BRANCH"
+
+  api:
+    needs: version
+    uses: ./.github/workflows/api.yml
+    with:
+      ref: ${{ needs.version.outputs.sha }}
+
+  build:
+    needs: [version, api]
+    name: build (${{ matrix.os }}-${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          # 22.04's glibc 2.35 for the widest Linux reach; libc is the binary's only dynamic dependency
+          - { runner: ubuntu-22.04, os: linux, arch: amd64 }
+          - { runner: ubuntu-22.04-arm, os: linux, arch: arm64 }
+          - { runner: macos-15, os: macos, arch: arm64 }
+          - { runner: ubuntu-24.04, os: windows, arch: amd64 }
+          - { runner: ubuntu-24.04, os: windows, arch: arm64 }
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      # agterm's minimum
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: mlugg/setup-zig@v2
+        if: matrix.os == 'windows'
+        with:
+          version: 0.17.1
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          flags="-s -w -X github.com/andriyg76/agmux/internal/gen.Version=$VERSION"
+          if [[ ${{ matrix.os }} == windows ]]; then
+            scripts/fetch-ghostty-vt.sh --windows ${{ matrix.arch }}
+            zarch=x86_64; [[ ${{ matrix.arch }} == arm64 ]] && zarch=aarch64
+            GOOS=windows GOARCH=${{ matrix.arch }} CGO_ENABLED=1 CC="zig cc -target $zarch-windows-gnu" \
+              go build -trimpath -tags ghosttyvt -ldflags "$flags" -o dist/agmux.exe ./cmd/agmux
+            file dist/agmux.exe
+          else
+            scripts/fetch-ghostty-vt.sh
+            CGO_ENABLED=1 go build -trimpath -tags ghosttyvt -ldflags "$flags" -o dist/agmux ./cmd/agmux
+            dist/agmux version | tee /dev/stderr | grep -q "agmux $VERSION, vt libghostty-vt"
+          fi
+
+      - name: Package
+        run: |
+          bin=dist/agmux; [[ ${{ matrix.os }} == windows ]] && bin=dist/agmux.exe
+          scripts/package.sh ${{ matrix.os }} ${{ matrix.arch }} "$VERSION" $bin out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.os }}-${{ matrix.arch }}
+          path: out
+          if-no-files-found: error
+
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: publish
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIND: ${{ inputs.kind }}
+          VERSION: ${{ needs.version.outputs.version }}
+          BASE: ${{ needs.version.outputs.base }}
+          BASE_LINE: ${{ needs.version.outputs.base_line }}
+          LATEST: ${{ needs.version.outputs.latest }}
+          SHA: ${{ needs.version.outputs.sha }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          cd publish
+          assets=()
+          for a in linux-x86_64.tar.gz linux-aarch64.tar.gz macos-aarch64.tar.gz windows-x86_64.zip windows-aarch64.zip; do
+            name=agmux-$VERSION-$a
+            sha256sum -c "$name.sha256"
+            cat "$name.sha256" >> agmux.sha256
+            assets+=("$name")
+          done
+          cat agmux.sha256
+          cd ..
+          if [[ $KIND == pre ]]; then
+            gh release create "v$VERSION" --target "$SHA" --prerelease --latest=false "${assets[@]/#/publish/}" publish/agmux.sha256 \
+              --title "agmux $VERSION" --notes "Intermediate build from $BRANCH ($SHA)."
+            exit 0
+          fi
+          scripts/release-notes.sh "$VERSION" > "$RUNNER_TEMP/notes.md"
+          cat >> "$RUNNER_TEMP/notes.md" <<'EOF'
+
+          ---
+
+          Binaries for macOS arm64 (14 or later), Linux x86_64 and aarch64 (glibc 2.35 or later), and Windows x64 and
+          arm64. Each archive holds `agmux`; agterm and agterm-win install it under the name `zmx`. Unsigned.
+          EOF
+          latest=--latest; [[ $LATEST == true ]] || latest=--latest=false
+          gh release create "v$VERSION" --target "$SHA" $latest "${assets[@]/#/publish/}" publish/agmux.sha256 \
+            --title "agmux $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          # the notes written as next.md become this release's numbered file, as release-notes.sh published them
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch origin "$BRANCH"
+          git switch -C file-notes "origin/$BRANCH"
+          next=docs/release-notes/next.md named=docs/release-notes/v$VERSION.md
+          if [[ -f $next && ! -f $named ]]; then
+            { printf 'agmux %s\n\n' "$VERSION"; cat "$next"; } > "$named"
+            git rm -q "$next"
+            git add "$named"
+            git commit -m "File the release notes of agmux $VERSION"
+            git push origin "HEAD:$BRANCH"
+          fi
+          # a minor or major supersedes the previous line; its maintenance branch starts at that line's last release
+          if [[ $KIND != incremental && $BASE != none ]]; then
+            branch=version/v$BASE_LINE
+            if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then echo "$branch exists"; else
+              gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/heads/$branch" -f "sha=$(git rev-list -n 1 "$BASE")"
+              echo "created $branch at $BASE"
+            fi
+          fi

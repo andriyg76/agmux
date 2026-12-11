@@ -53,6 +53,12 @@ if [[ "$(uname -s)" == Darwin ]]; then
 	slice=ghostty-vt.xcframework/macos-arm64_x86_64
 	cp -R "$slice/Headers" "$target/include"
 	cp "$slice/libghostty-vt.a" "$target/lib/"
+	# the xcframework carries no LICENSE; the release's source tarball does
+	src="libghostty-vt-$version.tar.gz"
+	curl -fsSLO "$base/$src"
+	grep -E " $src\$" SHA256SUMS | shasum -a 256 -c -
+	tar -xzf "$src" "libghostty-vt-$version/LICENSE"
+	cp "libghostty-vt-$version/LICENSE" "$target/LICENSE"
 	echo "$want" > "$stamp"
 	rm -rf "$work"
 	echo "libghostty-vt $version staged in $target"

@@ -3,7 +3,8 @@
 
 DIR holds <suite>-zmx.xml and <suite>-agmux.xml (JUnit: bats on Linux, Pester on Windows) and, optionally,
 check-zmx.log and check-agmux.log (agterm's check.py). Writes DIR/summary.md: per suite passed / failed / skipped on
-each side, then every test whose outcome differs between the sides.
+each side, then every test whose outcome differs between the sides. Exits 1 when a test zmx passes does not pass
+on agmux: the API gate. agmux passing what zmx fails is reported, not gated.
 """
 import glob
 import os
@@ -46,18 +47,27 @@ def main():
     count = lambda r: "%d / %d / %d" % tuple(sum(1 for v in r.values() if v == k) for k in ("pass", "fail", "skip"))
     lines = ["## %s" % title, "", "| suite | zmx: passed / failed / skipped | agmux: passed / failed / skipped |",
              "|---|---|---|"]
-    diffs = []
+    diffs, regressions = [], []
     for suite, (z, a) in suites.items():
         lines.append("| %s (%d tests) | %s | %s |" % (suite, len(z), count(z), count(a)))
         for name in sorted(set(z) | set(a)):
             if z.get(name) != a.get(name):
                 diffs.append("| %s: %s | %s | %s |" % (suite, name, z.get(name, "missing"), a.get(name, "missing")))
+                if z.get(name) == "pass":
+                    regressions.append("%s: %s" % (suite, name))
     lines += ["", "Tests whose outcome differs:", ""]
     lines += ["| test | zmx | agmux |", "|---|---|---|"] + diffs if diffs else ["none"]
     text = "\n".join(lines) + "\n"
     with open(os.path.join(d, "summary.md"), "w") as f:
         f.write(text)
     print(text)
+    if regressions:
+        print("API gate: %d test(s) zmx passes fail on agmux:\n  %s" % (len(regressions), "\n  ".join(regressions)))
+        return 1
+    if not suites:
+        print("API gate: no suite results in %s" % d)
+        return 1
+    return 0
 
 
-main()
+sys.exit(main())

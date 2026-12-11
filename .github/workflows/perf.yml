@@ -1,0 +1,97 @@
+name: perf
+
+# Performance, kept apart from the API gate (api.yml): cmd/zmxbench runs N sessions on zmx daemons (andriyg76/zmx-win,
+# branch windows, ReleaseSafe) against the same N on agmux, on Linux and Windows, x86_64 and arm64. Reported, not
+# gated; docs/perf-plan.md says what is measured, what is still missing and the budgets a gate would hold.
+on:
+  workflow_dispatch:
+    inputs:
+      n:
+        description: "session counts, a JSON list"
+        default: "[50, 100]"
+        type: string
+  schedule:
+    - cron: "17 3 * * 1"
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+
+  bench:
+    needs: build
+    name: bench (${{ matrix.os }}, N=${{ matrix.n }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm]
+        n: ${{ fromJSON(inputs.n || '[50, 100]') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: andriyg76/zmx-win
+          ref: windows
+          path: zmx
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Build zmx
+        working-directory: zmx
+        run: zig build -Doptimize=ReleaseSafe
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: dist
+
+      # Linux reads fork and exec events from the proc connector, which needs root
+      - name: Bench
+        shell: bash
+        run: |
+          arch=amd64; [ "$RUNNER_ARCH" = ARM64 ] && arch=arm64
+          if [ "$RUNNER_OS" = Windows ]; then d=dist/windows-$arch x=.exe run=; else d=dist/linux-$arch x= run="sudo -E"; fi
+          chmod +x $d/* || true
+          $run $d/zmxbench$x -zmx zmx/zig-out/bin/zmx$x -agmux $d/agmux$x -gen $d/benchgen$x -n ${{ matrix.n }} -out bench
+          cat bench/*.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-${{ matrix.os }}-${{ matrix.n }}
+          path: bench
+          if-no-files-found: ignore
+
+  report:
+    needs: bench
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bench-*
+          path: in
+
+      - name: One page
+        run: |
+          {
+            echo "# agmux against zmx: performance, ${GITHUB_SHA:0:7}"
+            for f in in/bench-*/bench-*.md; do echo; echo "### ${f#in/bench-}" | sed 's|/bench-.*||'; sed 's/^## .*//' "$f"; done
+          } > report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: perf-report
+          path: report.md

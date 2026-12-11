@@ -1,0 +1,47 @@
+name: api
+
+# The API gate: agmux against agterm's patched zmx (andriyg76/zmx-win, branch windows, the reference), on Linux
+# x86_64/aarch64, macOS arm64 and Windows x64/arm64. agmux daemons run behind cmd/zmxshim (shim/zmx = shim,
+# shim/real/zmx = zmx, shim/agmux/zmx = agmux), so the real zmx client drives them:
+#   test   zmx-win's own suite (bats in test/, Pester in test/windows) and, on Linux and macOS, agterm's
+#          scripts/zmx-patches/check.py; scripts/suite-summary.py fails the job on a test zmx passes and agmux does not
+#   gens   cmd/genscheck: the generation rules, with builds versioned 0.1.0 and 0.2.0
+# release.yml calls it on the commit it releases. Performance is perf.yml's (docs/perf-plan.md).
+on:
+  push:
+    branches: [main, 'version/v*']
+    paths-ignore: ['docs/**', '**.md']
+  pull_request:
+    paths-ignore: ['docs/**', '**.md']
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: commit to test
+        type: string
+        default: ''
+      report:
+    needs: [test-unix, test-windows]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: test-*
+          path: in
+
+      - name: One page
+        run: |
+          {
+            echo "# agmux API against zmx, ${GITHUB_SHA:0:7}"
+            echo; echo "# Tests"; echo
+            for f in in/test-*/summary.md; do sed 's/^## /### /' "$f"; echo; done
+            echo "# Generations"; echo
+            for f in in/test-*/gens/genscheck.md; do sed 's/^## /### /' "$f"; echo; done
+          } > report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: report
+          path: report.md
