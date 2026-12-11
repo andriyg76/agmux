@@ -1,8 +1,21 @@
 # agmux
 
-A Go session multiplexer, wire-compatible with agterm's patched zmx (1.0+ framing), whose daemons survive an
-upgrade as retired generations instead of handing sessions over. One daemon serves every session.
-Design: [docs/agmux-design.md](docs/agmux-design.md).
+A Go session multiplexer: one daemon serves every session, and daemons survive an upgrade as retired generations
+instead of handing sessions over. Design: [docs/agmux-design.md](docs/agmux-design.md).
+
+## Goal
+
+A drop-in backend for [agterm](https://github.com/umputun/agterm) and
+[agterm-win](https://github.com/andriyg76/agterm-win), installed there under the name `zmx`. To be that, agmux keeps
+API compatibility with agterm's patched zmx:
+
+- the binary IPC protocol (1.0+ framing, every tag and payload);
+- the endpoints: session sockets in `ZMX_DIR` and the environment (`ZMX_SESSION`, `ZMX_EXIT_FILE`,
+  `ZMX_HOLD_UNTIL_ATTACH`, `ZMX_MANAGED`);
+- the CLI: commands, arguments, output and exit codes.
+
+The daemon side is there: zmx's own suites pass with agmux daemons and the real zmx client. The CLI is not yet:
+agmux has `list`, `attach`, `new` and `kill`, and the suites reach the rest through `cmd/zmxshim` and a real zmx.
 
 agmux is a rewrite, not a fork: it shares no code with zmx. Its specification is two inputs:
 
