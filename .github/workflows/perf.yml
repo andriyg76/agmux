@@ -55,12 +55,13 @@ jobs:
         uses: actions/cache@v4
         with:
           path: zmx/zig-out
-          key: zmx-releasesafe-baseline-${{ runner.os }}-${{ runner.arch }}-${{ steps.zmxrev.outputs.sha }}
+          key: zmx-releasesafe-${{ runner.os != 'Windows' && 'baseline' || 'native' }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.zmxrev.outputs.sha }}
 
+      # the cache serves runners with other CPUs, so build for baseline; on Windows an explicit -Dcpu breaks zmx's C++
       - name: Build zmx
         if: steps.zmxcache.outputs.cache-hit != 'true'
         working-directory: zmx
-        run: zig build -Doptimize=ReleaseSafe -Dcpu=baseline
+        run: zig build -Doptimize=ReleaseSafe ${{ runner.os != 'Windows' && '-Dcpu=baseline' || '' }}
 
       - uses: actions/download-artifact@v4
         with:
