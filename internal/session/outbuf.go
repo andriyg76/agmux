@@ -3,13 +3,13 @@ package session
 import (
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/andriyg76/agmux/internal/wire"
 )
 
 // A frame is built once and shared by every client it goes to; the last writer done with it returns it to the
-// pool of its size class. A pool gives memory back only when half its frames sit free, a quarter of the pool at a
-// time and never below its floor, so a burst of output does not leave the daemon reallocating as it ends.
+// pool of its size class. get and put only take and return; a watcher goroutine sizes the pools (watchPools).
 // A small frame holds a whole pty read, which is read into it in place. A frame past the huge size (a long
 // history or capture) is allocated alone and left to the collector.
 const (
@@ -26,12 +26,73 @@ var framePools = [3]*framePool{
 }
 
 type framePool struct {
-	mu    sync.Mutex
-	free  []*frame
-	total int // frames of this pool, in use or free
-	size  int
-	floor int
-	class int8
+	mu        sync.Mutex
+	free      []*frame
+	total     int // frames of this pool, in use or free
+	size      int
+	floor     int
+	class     int8
+	slackFrom time.Time // since when over half the pool has sat free; zero while it has not
+}
+
+// watchPools runs once per daemon. Every poolTick it tops a pool up to poolTarget free when under poolLow, and
+// gives back down to poolTarget, never below the floor, once over half has sat free for poolSlack; the target
+// is the same both ways, so a pool settles there rather than swing between the two bounds.
+var (
+	poolTick  = time.Second
+	poolSlack = 30 * time.Second
+	watchOnce sync.Once
+)
+
+const (
+	poolLow    = 10 // percent free
+	poolTarget = 30
+)
+
+func watchPools() {
+	for range time.Tick(poolTick) {
+		now := time.Now()
+		for _, p := range framePools {
+			p.tune(now)
+		}
+	}
+}
+
+// tune allocates outside the lock: frames of the huge class are 10 MiB.
+func (p *framePool) tune(now time.Time) {
+	p.mu.Lock()
+	used, free := p.total-len(p.free), len(p.free)
+	want := (poolTarget*used + 100 - poolTarget - 1) / (100 - poolTarget) // free/(used+free) >= poolTarget%
+	grow := 0
+	switch {
+	case p.total > 0 && 100*free < poolLow*p.total:
+		grow = want - free
+		p.slackFrom = time.Time{}
+	case 2*free <= p.total:
+		p.slackFrom = time.Time{}
+	case p.slackFrom.IsZero():
+		p.slackFrom = now
+	case now.Sub(p.slackFrom) >= poolSlack:
+		keep := max(want, p.floor-used, 0)
+		if keep < free {
+			clear(p.free[keep:])
+			p.free = p.free[:keep]
+			p.total -= free - keep
+		}
+		p.slackFrom = time.Time{}
+	}
+	p.mu.Unlock()
+	if grow <= 0 {
+		return
+	}
+	fresh := make([]*frame, grow)
+	for i := range fresh {
+		fresh[i] = &frame{b: make([]byte, p.size), class: p.class}
+	}
+	p.mu.Lock()
+	p.free = append(p.free, fresh...)
+	p.total += grow
+	p.mu.Unlock()
 }
 
 type frame struct {
@@ -41,6 +102,7 @@ type frame struct {
 }
 
 func (p *framePool) get() *frame {
+	watchOnce.Do(func() { go watchPools() })
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if k := len(p.free); k > 0 {
@@ -56,16 +118,8 @@ func (p *framePool) get() *frame {
 func (p *framePool) put(f *frame) {
 	f.b = f.b[:cap(f.b)]
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.free = append(p.free, f)
-	if 2*len(p.free) < p.total || p.total <= p.floor {
-		return
-	}
-	k := min(max(p.total/4, 1), p.total-p.floor)
-	keep := len(p.free) - k
-	clear(p.free[keep:])
-	p.free = p.free[:keep]
-	p.total -= k
+	p.mu.Unlock()
 }
 
 // allocFrame is a frame for n bytes, header included, held once by the caller.
