@@ -100,6 +100,9 @@ func createHeld(name string, argv []string, shell string, size wire.Resize, hold
 	}
 	cwd, _ := os.Getwd()
 	env := os.Environ()
+	if os.Getenv("AGMUX_SOLO") == "1" {
+		return createSolo(name, argv, login, env, cwd, size, hold)
+	}
 	for attempt := 0; attempt < 3; attempt++ {
 		ctl, err := ensureActive()
 		if err != nil {
@@ -190,4 +193,48 @@ func HoldFromEnv() (uint32, error) {
 		return 0, fmt.Errorf("invalid ZMX_HOLD_UNTIL_ATTACH %q: want whole seconds above zero", v)
 	}
 	return uint32(n), nil
+}
+
+// createSolo is the zmx-like experiment: a daemon of its own for this one session, as zmx runs one per session.
+func createSolo(name string, argv []string, login bool, env []string, cwd string, size wire.Resize, hold uint32) (bool, error) {
+	if err := os.MkdirAll(gen.Dir(Dir()), 0o700); err != nil {
+		return false, err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return false, err
+	}
+	ctl := filepath.Join(gen.Dir(Dir()), "solo-"+name+".ctl")
+	logf, err := os.OpenFile(filepath.Join(Dir(), "logs", "agmux.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err == nil {
+		defer logf.Close()
+	}
+	proc, err := startDetached(func() *exec.Cmd {
+		cmd := exec.Command(exe, "daemon", "--solo", ctl)
+		if logf != nil {
+			cmd.Stdout, cmd.Stderr = logf, logf
+		}
+		return cmd
+	})
+	if err != nil {
+		return false, err
+	}
+	_ = proc.Release()
+	req := gen.Request{Op: "create", Name: name, Argv: argv, Login: login, Env: env, Dir: cwd,
+		Cols: size.Cols, Rows: size.Rows, Hold: hold}
+	for deadline := time.Now().Add(spawnWait); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		rep, err := gen.Call(ctl, req, 10*time.Second)
+		if err != nil {
+			continue
+		}
+		switch {
+		case rep.OK:
+			return true, nil
+		case rep.Exists:
+			return false, nil
+		default:
+			return false, fmt.Errorf("create %q: %s", name, rep.Error)
+		}
+	}
+	return false, fmt.Errorf("create %q: the solo daemon did not answer", name)
 }

@@ -39,6 +39,7 @@ type Daemon struct {
 	exe     string
 	started int64
 	ctl     net.Listener
+	ctlPath string
 
 	mu        sync.Mutex
 	role      gen.Role
@@ -54,6 +55,37 @@ type Daemon struct {
 
 // ErrAlreadyActive means a generation of this version or newer is active; the caller exits quietly.
 var ErrAlreadyActive = errors.New("an agmux generation of this version or newer is active")
+
+// RunSolo is the zmx-like experiment (AGMUX_SOLO=1): a daemon for one session, outside the generations. It takes
+// no lock and writes no meta, so no client finds it as the active generation; its control socket is ctlPath, which
+// the creating client chose, and it exits with its session.
+func RunSolo(dir, ctlPath string) error {
+	d := &Daemon{dir: dir, pid: os.Getpid(), started: time.Now().Unix(), role: gen.Active, ctlPath: ctlPath,
+		sessions: map[string]*session.Session{}, wake: make(chan struct{}, 1)}
+	d.exe, _ = os.Executable()
+	_ = os.Remove(ctlPath)
+	ctl, err := net.Listen("unix", ctlPath)
+	if err != nil {
+		return err
+	}
+	d.ctl = ctl
+	defer d.cleanup()
+	go d.serve()
+	idle := time.After(idleGrace)
+	for {
+		select {
+		case <-d.wake:
+		case <-idle:
+			idle = nil
+		}
+		d.mu.Lock()
+		n := len(d.sessions)
+		d.mu.Unlock()
+		if n == 0 && idle == nil {
+			return nil
+		}
+	}
+}
 
 func Run(dir string) error {
 	if err := os.MkdirAll(gen.Dir(dir), 0o700); err != nil {
@@ -235,6 +267,10 @@ func (d *Daemon) meta() *gen.Meta {
 // cleanup keeps the lock until the control socket is gone, so no client finds an active generation that exits.
 func (d *Daemon) cleanup() {
 	d.ctl.Close()
+	if d.ctlPath != "" {
+		_ = os.Remove(d.ctlPath)
+		return
+	}
 	_ = os.Remove(gen.CtlPath(d.dir, d.pid))
 	_ = os.Remove(gen.MetaPath(d.dir, d.pid))
 	d.mu.Lock()

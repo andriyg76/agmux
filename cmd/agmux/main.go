@@ -45,6 +45,10 @@ func own(cmd string, args []string) (int, bool) {
 	case ptyhost.GateCommand:
 		ptyhost.RunGate(args)
 	case "daemon":
+		if len(args) == 2 && args[0] == "--solo" {
+			err = daemon.RunSolo(client.Dir(), args[1])
+			break
+		}
 		err = daemon.Run(client.Dir())
 		if errors.Is(err, daemon.ErrAlreadyActive) {
 			err = nil
