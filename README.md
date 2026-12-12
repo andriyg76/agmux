@@ -1,5 +1,7 @@
 # agmux
 
+> **Closed.** The rewrite does not change enough to replace zmx as agterm's backend; measurements and reasons in [#38](https://github.com/andriyg76/agmux/issues/38).
+
 A Go session multiplexer: one daemon serves every session, and daemons survive an upgrade as retired generations
 instead of handing sessions over. Design: [docs/agmux-design.md](docs/agmux-design.md).
 
