@@ -117,7 +117,7 @@ func stdinPump() chan []byte {
 			defer close(stdinCh)
 			for {
 				buf := make([]byte, 4096)
-				n, err := os.Stdin.Read(buf)
+				n, err := readStdin(buf)
 				if n > 0 {
 					stdinCh <- buf[:n]
 				}
