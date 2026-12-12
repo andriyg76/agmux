@@ -78,24 +78,42 @@ func WriteFrame(w io.Writer, tag Tag, payload []byte) error {
 }
 
 // Reader returns whole frames; a short read keeps the partial frame for the next call (patch 0011).
+// It reads into one buffer it reuses: a fresh chunk per read was most of the daemon's garbage, since every
+// `list` connects to every session (#2).
 type Reader struct {
 	r   io.Reader
 	buf []byte
+	off int // start of the bytes not yet returned
 }
+
+const (
+	readSize  = 4 << 10
+	keepLimit = 64 << 10 // an emptied buffer past this goes back to the heap, so one paste does not pin it
+)
 
 func NewReader(r io.Reader) *Reader { return &Reader{r: r} }
 
 func (fr *Reader) Next() (Frame, error) {
 	for {
-		if f, n, err := parse(fr.buf); err != nil {
+		if f, n, err := parse(fr.buf[fr.off:]); err != nil {
 			return Frame{}, err
 		} else if n > 0 {
-			fr.buf = fr.buf[n:]
+			fr.off += n
 			return f, nil
 		}
-		chunk := make([]byte, 32<<10)
-		n, err := fr.r.Read(chunk)
-		fr.buf = append(fr.buf, chunk[:n]...)
+		rest := len(fr.buf) - fr.off
+		switch {
+		case rest == 0 && cap(fr.buf) > keepLimit:
+			fr.buf = nil
+		case fr.off > 0:
+			fr.buf = fr.buf[:copy(fr.buf, fr.buf[fr.off:])]
+		}
+		fr.off = 0
+		if cap(fr.buf)-len(fr.buf) < readSize/4 {
+			fr.buf = append(make([]byte, 0, max(2*cap(fr.buf), len(fr.buf)+readSize)), fr.buf...)
+		}
+		n, err := fr.r.Read(fr.buf[len(fr.buf):cap(fr.buf)])
+		fr.buf = fr.buf[:len(fr.buf)+n]
 		if err != nil && n == 0 {
 			return Frame{}, err
 		}
